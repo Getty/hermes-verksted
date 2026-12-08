@@ -1,0 +1,73 @@
+{"action":"move","agent":"verksted-worker","detail":"done","task_id":8,"ts":"2026-11-03T18:22:19Z"}
+{"action":"edit","agent":"verksted-worker","detail":"review","task_id":10,"ts":"2026-11-03T18:22:20Z"}
+{"action":"move","agent":"verksted-worker","detail":"done","task_id":10,"ts":"2026-11-03T18:22:20Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":11,"ts":"2026-11-03T18:22:54Z"}
+{"action":"move","agent":"verksted-worker","detail":"in-progress","task_id":9,"ts":"2026-11-03T18:22:58Z"}
+{"action":"move","agent":"verksted-test-writer","detail":"in-progress","task_id":11,"ts":"2026-11-03T18:22:59Z"}
+{"action":"edit","agent":"verksted-worker","detail":"in-progress","task_id":9,"ts":"2026-11-03T18:28:02Z"}
+{"action":"edit","agent":"verksted-test-writer","detail":"in-progress","task_id":11,"ts":"2026-11-03T18:38:27Z"}
+{"action":"handoff","agent":"verksted-test-writer","detail":"review","task_id":11,"ts":"2026-11-03T18:42:41Z"}
+{"action":"edit","agent":"verksted-worker","detail":"in-progress","task_id":9,"ts":"2026-11-03T18:45:57Z"}
+{"action":"handoff","agent":"verksted-worker","detail":"review","task_id":9,"ts":"2026-11-03T18:46:05Z"}
+{"action":"edit","agent":"verksted-worker","detail":"review","task_id":9,"ts":"2026-11-03T18:53:00Z"}
+{"action":"edit","agent":"verksted-test-writer","detail":"review","task_id":11,"ts":"2026-11-03T19:02:34Z"}
+{"action":"edit","agent":"verksted-worker","detail":"review","task_id":9,"ts":"2026-11-03T19:22:55Z"}
+{"action":"edit","agent":"verksted-test-writer","detail":"review","task_id":11,"ts":"2026-11-03T19:31:54Z"}
+{"action":"edit","agent":"verksted-worker","detail":"review","task_id":9,"ts":"2026-11-03T19:34:23Z"}
+{"action":"move","agent":"verksted-worker","detail":"done","task_id":9,"ts":"2026-11-03T19:34:24Z"}
+{"action":"edit","agent":"verksted-test-writer","detail":"review","task_id":11,"ts":"2026-11-03T19:34:25Z"}
+{"action":"move","agent":"verksted-test-writer","detail":"done","task_id":11,"ts":"2026-11-03T19:34:25Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":12,"ts":"2026-12-08T05:13:49Z"}
+{"action":"move","agent":"verksted-worker","detail":"in-progress","task_id":12,"ts":"2026-12-08T05:40:23Z"}
+{"action":"edit","agent":"verksted-worker","detail":"in-progress","task_id":12,"ts":"2026-12-08T05:40:36Z"}
+{"action":"edit","agent":"verksted-worker","detail":"in-progress","task_id":12,"ts":"2026-12-08T05:41:21Z"}
+{"action":"edit","agent":"verksted-worker","detail":"in-progress","task_id":12,"ts":"2026-12-08T05:50:55Z"}
+{"action":"handoff","agent":"verksted-worker","detail":"review","task_id":12,"ts":"2026-12-08T06:02:56Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":13,"ts":"2026-12-08T06:27:53Z"}
+{"action":"edit","agent":"verksted-worker","detail":"review","task_id":12,"ts":"2026-12-08T06:28:01Z"}
+{"action":"edit","agent":"verksted-worker","detail":"review","task_id":12,"ts":"2026-12-08T06:28:48Z"}
+{"action":"move","agent":"verksted-worker","detail":"done","task_id":12,"ts":"2026-12-08T06:28:53Z"}
+{"action":"edit","agent":"verksted-worker","detail":"in-progress","task_id":1,"ts":"2026-12-08T06:29:18Z"}
+{"action":"edit","agent":"verksted-test-writer","detail":"review","task_id":4,"ts":"2026-12-08T06:33:39Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":14,"ts":"2026-12-08T06:33:40Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":15,"ts":"2026-12-08T06:33:40Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":16,"ts":"2026-12-08T06:33:41Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":17,"ts":"2026-12-08T06:33:42Z"}
+{"action":"move","agent":"verksted-test-writer","detail":"in-progress","task_id":13,"ts":"2026-12-08T06:33:55Z"}
+{"action":"move","agent":"verksted-worker","detail":"in-progress","task_id":14,"ts":"2026-12-08T06:34:02Z"}
+{"action":"move","agent":"verksted-worker-toolsets","detail":"in-progress","task_id":15,"ts":"2026-12-08T06:34:07Z"}
+{"action":"move","agent":"verksted-worker-toolsets","detail":"in-progress","task_id":16,"ts":"2026-12-08T06:34:12Z"}
+{"action":"move","agent":"verksted-worker","detail":"in-progress","task_id":17,"ts":"2026-12-08T06:34:16Z"}
+{"action":"edit","agent":"verksted-worker","detail":"in-progress","task_id":14,"ts":"2026-12-08T06:38:52Z"}
+{"action":"edit","agent":"verksted-worker","detail":"in-progress","task_id":17,"ts":"2026-12-08T06:38:56Z"}
+{"action":"edit","agent":"verksted-test-writer","detail":"in-progress","task_id":13,"ts":"2026-12-08T06:40:53Z"}
+{"action":"edit","agent":"verksted-worker-toolsets","detail":"in-progress","task_id":16,"ts":"2026-12-08T06:42:13Z"}
+{"action":"edit","agent":"verksted-worker-toolsets","detail":"in-progress","task_id":15,"ts":"2026-12-08T06:43:50Z"}
+{"action":"edit","agent":"verksted-worker-toolsets","detail":"in-progress","task_id":16,"ts":"2026-12-08T06:48:26Z"}
+{"action":"edit","agent":"verksted-worker-toolsets","detail":"in-progress","task_id":15,"ts":"2026-12-08T06:48:31Z"}
+{"action":"handoff","agent":"verksted-worker","detail":"review","task_id":14,"ts":"2026-12-08T06:56:32Z"}
+{"action":"handoff","agent":"verksted-worker","detail":"review","task_id":17,"ts":"2026-12-08T06:56:45Z"}
+{"action":"edit","agent":"verksted-worker-toolsets","detail":"in-progress","task_id":15,"ts":"2026-12-08T06:59:59Z"}
+{"action":"handoff","agent":"verksted-worker-toolsets","detail":"review","task_id":15,"ts":"2026-12-08T07:00:06Z"}
+{"action":"handoff","agent":"verksted-worker-toolsets","detail":"review","task_id":16,"ts":"2026-12-08T07:01:10Z"}
+{"action":"handoff","agent":"verksted-test-writer","detail":"review","task_id":13,"ts":"2026-12-08T07:18:28Z"}
+{"action":"edit","agent":"verksted-test-writer","detail":"review","task_id":13,"ts":"2026-12-08T08:02:49Z"}
+{"action":"edit","agent":"verksted-worker","detail":"review","task_id":14,"ts":"2026-12-08T08:17:15Z"}
+{"action":"move","agent":"verksted-worker","detail":"done","task_id":14,"ts":"2026-12-08T08:17:20Z"}
+{"action":"edit","agent":"verksted-worker-toolsets","detail":"review","task_id":15,"ts":"2026-12-08T08:17:24Z"}
+{"action":"move","agent":"verksted-worker-toolsets","detail":"done","task_id":15,"ts":"2026-12-08T08:17:29Z"}
+{"action":"edit","agent":"verksted-worker-toolsets","detail":"review","task_id":16,"ts":"2026-12-08T08:17:33Z"}
+{"action":"move","agent":"verksted-worker-toolsets","detail":"done","task_id":16,"ts":"2026-12-08T08:17:38Z"}
+{"action":"edit","agent":"verksted-worker","detail":"review","task_id":17,"ts":"2026-12-08T08:17:42Z"}
+{"action":"move","agent":"verksted-worker","detail":"done","task_id":17,"ts":"2026-12-08T08:17:47Z"}
+{"action":"move","agent":"verksted-test-writer","detail":"done","task_id":13,"ts":"2026-12-08T08:18:17Z"}
+{"action":"edit","agent":"verksted-test-writer","detail":"done","task_id":13,"ts":"2026-12-08T08:18:22Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":18,"ts":"2026-12-08T08:40:26Z"}
+{"action":"move","agent":"verksted-worker","detail":"in-progress","task_id":18,"ts":"2026-12-08T08:40:33Z"}
+{"action":"edit","agent":"verksted-worker","detail":"in-progress","task_id":18,"ts":"2026-12-08T08:43:03Z"}
+{"action":"handoff","agent":"verksted-worker","detail":"review","task_id":18,"ts":"2026-12-08T08:43:08Z"}
+{"action":"edit","agent":"verksted-worker","detail":"in-progress","task_id":1,"ts":"2026-12-08T08:45:23Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":19,"ts":"2026-12-08T09:01:03Z"}
+{"action":"move","agent":"verksted-worker","detail":"done","task_id":18,"ts":"2026-12-08T09:20:01Z"}
+{"action":"edit","agent":"verksted-worker","detail":"done","task_id":18,"ts":"2026-12-08T09:20:06Z"}
+{"action":"edit","agent":"verksted-worker","detail":"in-progress","task_id":1,"ts":"2026-12-08T19:24:25Z"}

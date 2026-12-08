@@ -1,0 +1,32 @@
+---
+claimed_at: 2026-12-08T08:18:17Z
+claimed_by: verksted-test-writer
+class: standard
+completed: 2026-12-08T08:18:17Z
+created: 2026-12-08T06:27:53Z
+id: 13
+priority: high
+started: 2026-12-08T06:33:55Z
+status: done
+tags:
+- interfaces
+- acceptance
+title: 'e2e harness and claims at Hermes v0.23.6: per-home pm-runtime install, strict
+  toolset lists'
+updated: 2026-12-08T08:18:22Z
+---
+
+Found in the k12 review (orchestrator, 2026-12-08): make test-e2e at v0.23.6 (a6d60eda) = 41 passed, 2 failed, 7 errors, 22 min (was ~8). make test (258 + 89) is green; this is the Linux e2e suite only.
+
+1. Harness: at v0.23.6, `hermes gateway ensure` in a fresh throwaway home builds its own dependency environment (home/installs/<id>/pm-runtime + environments/*/venv via `uv sync --frozen --all-packages`, 100-320 MB per home, 5.3 GB under .dev/e2e after one run). Effects: gateway-ready deadline (test_backend_speaks_canonical_protocol), processes SIGKILLed at teardown (errors in test_plugin_tool_is_deferred..., test_8, test_10, k11 lean/fat, k9 waiting), and test_15 gateway restart fails with "hermes: no dependency environment is committed for this install; run `hermes pm repair`". Needs: find the v0.23.6 way to make a throwaway home use the dev venv (or one shared, committed environment) instead of a per-home install; check against the Hermes package-manager code at a6d60eda.
+2. test_5 claim: `toolsets: [file]` now ends `finished`, not `refused` - Hermes 410176be97 makes an explicit pick strict (docs/hermes-interfaces.md §0 W3), so the extra plugin toolset never reaches the child. Old claim characterizes ad2b705; new claim depends on the maintainer decision about the toolset check (brainstorming), and docs/toolset-check.md §2/§8 need the re-run.
+3. Shim tests/e2e/shim/gateway-client.mjs: differences to the v0.23.6 client are listed in the k12 worker report (session.redirect/steer re-attach, room_plumbing, info.revision, second client.capabilities); judged harmless, comments cite ad2b705 lines.
+Log of the run: .dev/e2e-k12.log (local). Owner lane: verksted-test-writer.
+
+2026-12-08 06:40 test-writer: mechanism = HERMES_INSTALL_STATE_DIR in Backend.env() (pm/environments.py:37-55, gateway_runtime_start.py:97-102 at a6d60eda): gateway ensure ready in 18 s, 13 MB per home, no pm-runtime. Teardown kills straggler child tree; shim killpg; .dev/e2e removed at session end; test_5 xfail(k16). Full run in progress.
+
+e2e green at v0.23.6: 43 passed, 1 xfailed (test_5, k16) in 11:45; make test 289 + 95. Mechanism HERMES_INSTALL_STATE_DIR (Backend.env). .dev/e2e removed after run. Not committed.
+
+2026-12-08 08:02 Wave 2: test_5 new claim (k16), test_10 tightened, new tests/e2e/test_verksted_wave2_e2e.py (k15 x2, k14 x2), test_15 extended with k17 lock/resolve; test_2 waits for the UI tick (parent wait now ends on hook). Full make test-e2e: 48 passed, 0 xfail/skip, 13:45. Mutation: hooks off -> k14 tests red.
+
+2026-12-08 Orchestrator: committed as f9c2ad9 (harness) and 751f080 (e2e claims k13-k17); reviewer run make test-e2e 48 passed in 10:19, 0 skipped. Done on behalf of the release-manager (claim of the finished test-writer).

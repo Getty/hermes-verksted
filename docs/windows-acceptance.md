@@ -4,7 +4,8 @@ Manual scenarios for the maintainer (or a Claude Code session on the Windows box
 real acceptance of card k4 and of the Windows rows of `docs/architecture.md` §7 that the step-1
 prototype (k3) touches. Nothing here has been run on Windows. Each scenario names the Linux
 stand-in test that mirrors it (`tests/e2e/test_verksted_e2e.py` and `tests/e2e/test_verksted_k11_e2e.py`,
-run with `.dev/venv/bin/python -m pytest tests/e2e -v`; real Hermes backend at `ad2b705`, the Desktop
+run with `.dev/venv/bin/python -m pytest tests/e2e -v`; real Hermes backend at the pinned revision
+(`v0.23.6` = `a6d60eda` since k12, `ad2b705` before), the Desktop
 window is a Node shim); a green stand-in says nothing about drive letters,
 the real Desktop renderer, the packaged app or a console window. Report results as
 "exercised on Windows build `<commit>`", per scenario, pass / fail / not run.
@@ -17,7 +18,7 @@ Fixed vocabulary in the Desktop part (German, from `verksted/desktop/plugin.js`)
 
 1. **Record the build** as in `docs/hermes-interfaces.md` "Windows check for the maintainer" §1–2:
    Desktop version and install stamp, backend version and commit, native or WSL backend. The
-   package was written against Hermes `ad2b705` / `v0.22.6`; on any other build, say so in the
+   package is pinned to Hermes `v0.23.6` (`a6d60eda`, k12; written against `ad2b705`); on any other build, say so in the
    report and expect interface drift (re-run that document's §5 console checks first).
 2. **A throwaway Desktop home, not the real one.** Quit the Desktop, then start it with
    `HERMES_HOME=C:\verksted-k4\home` and `HERMES_DESKTOP_USER_DATA_DIR=C:\verksted-k4\desktop`
@@ -54,7 +55,7 @@ Fixed vocabulary in the Desktop part (German, from `verksted/desktop/plugin.js`)
    tools:
      tool_search:
        enabled: "off"  # optional: without it the main agent reaches `verksted` only via
-                       # tool_search -> tool_call (plugin tools are deferred at ad2b705)
+                       # tool_search -> tool_call (plugin tools are deferred at ad2b705 and v0.23.6)
    ```
    Keep the `_config_version` Hermes wrote. Restart the gateway (`hermes gateway restart --detach`
    in that shell) so the agent half and `dashboard/plugin_api.py` load. Packaged-app check: if
@@ -286,7 +287,7 @@ write `slow.txt`"* with `wait_seconds: 0`.
   on a WSL backend; §6 "ein Windows-Pfad wird nicht ungeprüft dorthin weitergereicht".
 - **Linux stand-in:** `test_wsl_a_windows_drive_path_is_mapped_and_checked`,
   `test_wsl_a_share_path_must_name_this_distro` (Hermes' `translate_cwd_for_wsl_backend` at
-  `ad2b705` with `is_wsl` patched — no real WSL).
+  the pinned revision with `is_wsl` patched — no real WSL).
 - **Needs** a Desktop connection to a backend inside WSL (`docs/hermes-interfaces.md` Windows
   check §2.1: a `remote` or `ssh` gateway entry), the package installed in that backend's
   `HERMES_HOME` as in §0.3, and the Desktop half enabled. Without one, record "not run". In the
@@ -312,7 +313,7 @@ Scenarios L–S check the rows of `docs/architecture.md` §7 about Stop, lost co
 restarting backend, Rückfragen and approvals nobody answers, result outputs, and the lean profile.
 Preconditions as in §0. Use `wait_seconds: 0` and ask for the tool's JSON result verbatim wherever a
 `state`, `cancel` or `result_block` value is the point. Each scenario names the Linux stand-in in
-`tests/e2e/test_verksted_e2e.py` / `tests/e2e/test_verksted_k11_e2e.py` (real Hermes backend `ad2b705`,
+`tests/e2e/test_verksted_e2e.py` / `tests/e2e/test_verksted_k11_e2e.py` (real Hermes backend at the pinned revision,
 shimmed window). **None of them has been exercised on Windows.**
 
 ### L Cancel a running turn (and before any window)

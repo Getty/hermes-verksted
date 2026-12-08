@@ -29,7 +29,7 @@ REPO = Path(__file__).resolve().parents[3]
 HERMES_SRC = REPO / ".dev" / "hermes-agent"
 VENV = REPO / ".dev" / "venv"
 HERMES_BIN = VENV / "bin" / "hermes"
-PINNED = "ad2b705b4995a958b0a795e9097be661e2d1ef63"
+PINNED = "a6d60eda2aa6d0bf59189a79647ca8e35600a141"
 WS_PROTOCOL = "hermes-gateway-v1"
 TICKET_PREFIX = "hermes-gateway-ticket."
 

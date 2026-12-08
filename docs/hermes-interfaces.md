@@ -1,14 +1,18 @@
 # Hermes interfaces Verksted relies on
 
 Source check for card k1: every Hermes interface `docs/architecture.md` builds on, read at
-the revision the design names and at the latest release tag. The Windows side is open — see
+the revision the design names and at the latest release tag. Card k12 re-pinned Verksted to
+Hermes **v0.23.6** (`a6d60eda`), the build the maintainer runs on Windows; §0 re-checks every
+row at that revision. §1–§8 below are the original record at `ad2b705` / `v0.22.6`: their line
+numbers are those revisions', and §0 says what holds at v0.23.6. The Windows side is open — see
 [Windows check for the maintainer](#windows-check-for-the-maintainer).
 
 ## Revisions compared
 
 | Name | Commit | Date | Notes |
 |---|---|---|---|
-| **pinned** | `ad2b705b4995a958b0a795e9097be661e2d1ef63` (`v0.22.6-414-gad2b705b49`) | 2026-11-02 20:54 -0500 | The revision `docs/architecture.md` was checked against. Dev venv reports `Hermes Agent v0.22.6+414.gad2b705 (2026.9.24) · stable · local ad2b705b4995`. |
+| **pinned (k12)** | `a6d60eda2aa6d0bf59189a79647ca8e35600a141` (tag `v0.23.6`) | 2026-12-01 20:20 -0800 | The maintainer's Windows build (k1 note of 2026-12-07: `hermes --version` = v0.23.6, native Windows backend). Dev venv reports `Hermes Agent v0.23.6 (2026.9.24) · stable · local a6d60eda2aa6`. Checked in §0. |
+| **pinned until k12** | `ad2b705b4995a958b0a795e9097be661e2d1ef63` (`v0.22.6-414-gad2b705b49`) | 2026-11-02 20:54 -0500 | The revision `docs/architecture.md` was first checked against; "pinned" in §1–§8. Dev venv reported `Hermes Agent v0.22.6+414.gad2b705 (2026.9.24) · stable · local ad2b705b4995`. |
 | **tag** | `v0.22.6` = `f0d94882e89a` | 2026-11-02 07:57 -0800 | Latest release tag. |
 | — | `origin/main` = `6059d35108` | — | 6 commits past pinned (delegation transcript reservation, bundle `.pyc` permissions); not compared. |
 
@@ -39,6 +43,121 @@ Each one is assessed where the tables below cite it.
 source read at the given line; `exercised` = run in the Linux dev venv
 (`.dev/venv`, throwaway `HERMES_HOME`). Nothing here was exercised on Windows or against a
 packaged Desktop. File paths are relative to the Hermes checkout.
+
+## 0 Re-check at v0.23.6 (k12)
+
+**Distance.** `ad2b705` = `v0.22.6-414`; `v0.23.6` = `a6d60eda` is 16 022 first-parent commits
+(18 381 in all) later, four weeks of upstream work: 14 718 files changed (+1 025 927 / −344 979).
+Large parts moved: `hermes_state_*.py` became `persistence/…`, `tools/approval.py` became
+`approval/gate.py`, `tools/interrupt.py` (with `thread_context`, `hosted_tool_policy`, the async
+bridge) became `tools/context.py`, `PluginContext` moved to `hermes_cli/plugins_context.py`,
+`model_tools` is a facade over `tools/calls.py`. Old module names keep importing only through the
+compat finder `hermes_bootstrap` installs (`hermes_agent/compat/moves.py`; the plugin guide keeps
+them through v0.26, removal no earlier than v0.27.0, `website/docs/developer-guide/plugins/index.md:395-460`).
+`DEFAULT_CONFIG["_config_version"]` is **56** (`hermes_cli/config_defaults.py:2663`; 52 at
+`ad2b705`); the Makefile and the e2e backend read it live.
+
+**How.** All rows *read* at `a6d60eda` (diffed against `ad2b705`), except where *exercised* names
+`make test` on Linux (contract test `tests/agent/test_hermes_contract.py` + skill probe, throwaway
+`HERMES_HOME` under `.dev/test-homes/`). The Linux e2e suite has not run at v0.23.6 yet. Nothing
+was exercised on Windows. Paths are relative to the Hermes checkout; Desktop paths to `apps/desktop/`.
+
+### 0.1 What changed for Verksted
+
+| # | Change | Source at v0.23.6 | Effect on Verksted | Handling in k12 |
+|---|---|---|---|---|
+| W1 | `tools/interrupt.py` deleted; `is_interrupted`, `consume_yield`, `acting_for_tid` now in `tools.context` (same code). The old name resolves only through the compat finder. | `tools/context.py:93`, `:118`, `:144`; commit `9c5fe135c6` (first tag v0.23.6); `hermes_agent/compat/moves.py:66` | `HermesHost.is_interrupted` / `yield_requested` imported `tools.interrupt`; a process without the compat finder (the pytest host test) failed with `ModuleNotFoundError`. | `verksted/hermes_host.py` imports `tools.context`; `requires_hermes` raised to `>=0.23.6` (below). |
+| W2 | A plugin tool whose schema is closed (`additionalProperties: false`) has undeclared arguments refused **before the handler runs**: `{"error": "session_id: not a parameter of verksted. The tool was NOT invoked. Valid parameters: …"}`. | `tools/arg_validation.py:67-97`, called from `tools/registry.py:1023`; commits `ce029b91f8`, `fa57c687c1` | A forged `session_id` never reaches Verksted (was: reached `args`, Verksted answered `bad_args`). Invariant 5 holds, by Hermes now. | exercised; the contract test's `bad_args` claim is a test-writer item. |
+| W3 | **Explicit toolset pick is strict:** a `toolsets` list drops every plugin toolset and enabled MCP server it does not name; only `all` / `*` keeps them. `no_mcp` still accepted; `[]` gets no MCP merge and now loses plugin toolsets too. | `gateway/session_policy.py:670-748` (`_unnamed_extension_toolsets` `:734-748`); `tools/toolsets.py:985-987`, `:1062-1063`; commit `410176be97` | `verksted` no longer rides into an explicit pick (C19 holds by Hermes); far fewer `toolsets_exceeded` refusals expected; `[]` likely really empty (inferred). | `docs/toolset-check.md` §2 (results table) and §8 need a **re-run at v0.23.6**; not rewritten here. |
+| W4 | **Clarify timeout default 90 s** (was 3600 s); a blank answer resolves as a skip. Approval still 300 s. | `hermes_cli/config_defaults.py:219`; `approval/clarify_gateway.py:281-301`; `gateway/session_pending_controls.py:102-103`; approval `config_defaults.py:1621`; commit `177dbc1bcb` | With a viewer attached, an unanswered Rückfrage ends as `unanswered` after 90 s, not an hour; with no viewer it still ends at once (k8). | Noted; affects the Rückfrage acceptance timing (`docs/windows-acceptance.md`). |
+| W5 | **Plugin RPC:** `ctx.register_rpc(name, handler)` serves `plugin.<id>.<name>` on the canonical gateway socket, advertised as `plugin-rpc-v1`; `ctx.emit_to_session(session_id, event, payload)` reaches only that session's viewers and is replayable via `session.events.since`. | `hermes_cli/plugin_rpc.py:18-35`; `gateway/session_plugin_rpc.py:37-69`; `gateway/session_controls.py:403-410`; contract `tui_gateway/contracts/canonical.py:421-434`; `hermes_cli/plugin_events.py:96-121` | Overturns §5 "Gateway JSON-RPC method from a plugin: missing". The handler gets `params` and `session_id`, not the caller's principal, so it cannot replace Hostauth + claim without a design decision. Whether `host.requestProfile(route, 'plugin.verksted.*')` passes Desktop's client is unchecked. | Proposal only (arch §4 step 2). |
+| W6 | **Hooks** `on_session_prompt` / `on_session_prompt_settled` (observer, params redacted, cannot answer) and `on_session_open` (`session_id`, `platform`, `reason` create/resume). | `hermes_cli/plugins.py:139-140`, `:155-159`; `gateway/session_prompt_hooks.py`; `gateway/session_open.py:86-89`; fired from `session_controls.py:690-772` | The agent plugin could see a child's Rückfrage/Freigabe in the gateway process instead of only via Desktop polling. | Proposal only. |
+| W7 | Handler kwarg **`conversation_id`** (survives compaction), plus `ctx.session_source()`, `session_viewers()`, `turn_client()`, `turn_origin()`, `in_delegated_child()`; new context vars `HERMES_SESSION_ACTOR_ID/NAME`. | `tools/calls.py:238-243`; `agent/prompt_cache_scope.py:43`; `hermes_cli/plugins_context.py:432-460` | `conversation_id` could replace the `post_compaction` alias tracking (C17, inferred); `session_source()` helps the recursion guard. Verksted's handler takes `**kwargs`, so the new kwarg is harmless. | Proposal only. |
+| W8 | Desktop: a **remote** dial is canonical when its `gateway.ready` carries `session_authority: true` (the backend already sent it at `ad2b705`; the old client ignored it). | `api/client.ts:372-379`, `:613-616`; `api/dial-readiness.ts:1-4`, `:79-98` | C2's "legacy route strips `request_id`" now applies only to remotes that do not advertise authority. | Noted (§1a row below). |
+| W9 | Desktop: connection registry moved from `<userData>/connections.json` to `<HERMES_HOME>/gateway-connections.json`; a non-local id can change on the one-time import (`'local'` never does). New `host.setProfileBackend` can swap the backend behind the same `(connectionId, profile)`. | `electron/gateway-connections-store.ts:8`, `:60`, `:347-355`, `:646-651`; `sdk/profile-backend.ts`, `sdk/index.ts:753` | A run stored with a non-local `connection_id` before the update may not find its route (inferred); a backend swap is visible only through `profile_id` (Verksted's identity check has no `instance_id`, inferred). | Noted. |
+| W10 | Desktop: hidden or minimized windows stay throttled even mid-turn (only visible windows are unthrottled). | `electron/main.ts:1237-1254`; `electron/stream-throttle.ts:1-60` | Claim renewal (`LEASE_S = 180`, renew 30 s) in a minimized window runs throttled; should hold at one-minute alignment (inferred). | Noted (C16). |
+| W11 | Dashboard: each plugin request runs under `_plugin_route_secret_scope` (the `?profile=` home bound per request; a profile that disabled the plugin gets 404). Enable gate also matches directory, key and `plugin.yaml` name. `plugin_db` raises `FileNotFoundError` for a deleted named profile. | `hermes_cli/web_server_dashboard.py:1001-1020`, `:1155`, `:1411-1414`; `plugins/plugin_storage.py:37` | No change to the mount or auth contract Verksted uses (exercised). | — |
+
+**`requires_hermes`.** Now `">=0.23.6"`. The version check is unchanged (first three numbers,
+bare version = `>=`; `hermes_cli/plugins_manifest.py:463-504`); a source checkout at `a6d60eda`
+resolves to `0.23.6`. A lower floor would need the deprecated `tools.interrupt` import back (works
+on v0.23.6 through the compat finder, until v0.27.0) and a test run against that older build; the
+tests run against one pin only, and the maintainer runs exactly v0.23.6. Unmet at load, the plugin
+is skipped with a WARNING (`hermes_cli/plugins_loader.py:621-626`); unmet at install, `hermes
+plugins install` refuses it (`plugins_cmd_install.py:292-300`).
+
+**Not changed.** No option keeps a plugin tool out of tool search (still deferred under the default
+`tools.tool_search.enabled: auto`, `config_defaults.py:1941`, `tools/deferral.py:453`; exercised).
+A native plugin's `skills/` folder is still not discovered (only portable `plugin.json` packages,
+`plugins_loader.py:786-801`), so `ctx.register_skill` stays (exercised). Still no per-tool
+allowlist among the create fields (`session_policy.py:15-20`); `delegate_task` still takes no `cwd`.
+
+### 0.2 Matrix at v0.23.6
+
+One line per row of §1–§6. Status: `present` (unchanged in what Verksted uses), `differs` (with
+what), `missing`.
+
+| § | Row | v0.23.6 | Source at v0.23.6 | Change since `ad2b705` | How |
+|---|---|---|---|---|---|
+| 1 | `host.profileRoutes()` | present | `sdk/index.ts:1342-1360`; IPC `electron/main.ts:13996-14067`; `electron/plugin-profile-routes.ts:261-303`; type `sdk/profile-request.ts:6-15` | Same descriptor; registry storage moved (W9) | read |
+| 1 | `host.requestProfile` | present | `sdk/index.ts:1362-1384` → `sdk/profile-request.ts:25-81` → `store/gateway.ts:1094`; 30 s `api/client.ts:31` | New failures: "reconnecting; retry" cooldown (`store/gateway.ts:1061-1081`), 15 s readiness wait on public dials (`api/dial-readiness.ts:13`, `:79-88`); both look like lost replies to Verksted | read |
+| 1 | `host.retainProfile` | present | `sdk/index.ts:1401-1422` → `store/gateway.ts:1312-1395` (detach comment `:1314-1320`) | Lines only | read |
+| 1 | `ctx.rest` | present | `contrib/plugin.ts:154,396` → `api/plugins.ts:73-87`; scoping `api/client.ts:657-664`, `:740-744`, `:774-776` | Still active `(connection, profile)`, no route param | read |
+| 1 | `ctx.socket` | present | `api/plugins.ts:138-260`, no-op `:194-199` | — | read |
+| 1 | `ctx.onEvent` / `host.onEvent` | present | `contrib/events.ts:31-64`; fan-in `store/gateway.ts:892-898`, `app/contrib/wiring.tsx:798-802` | — | read |
+| 1 | `host.openSession` | present | `sdk/index.ts:832-1179`; options `:274-313`; route dial `:936-944`; intents `app/open-session.ts:34` | — | read |
+| 1 | `host.state.*` / `connections()` / `agents()` | present | `sdk/index.ts:560-604`, `:764-793` | — | read |
+| 1 | `host.status()` | present | `sdk/index.ts:1338` → `api/config.ts:88-93` | — | read |
+| 1a | canonical vs legacy dial | **differs** | `api/client.ts:372-379`, `:613-616` | Remote is canonical with `session_authority` (W8) | read |
+| 1a | `session.create` key allowlist | present | `api/canonical-protocol.ts:542-545` | New input `room_plumbing` → `follow_profile_config` (`:531-534`); `client` not let through | read |
+| 1a | `source` → `'gui'`, `request_id` kept/minted | present | `api/canonical-protocol.ts:549-556` | — | read |
+| 1a | legacy `request_id` strip | present | `api/client.ts:70-87`, applied `:457` | Applies to fewer remotes (W8) | read |
+| 1a | `prompt.submit` mints `submission_id` | present | `api/canonical-protocol.ts:220` | — | read |
+| 1a | implicit `session.resume` before submit/respond/interrupt/cancel | present | `api/client.ts:53-64`, `:553-570` | `session.redirect`, `session.steer` added | read |
+| 1a | `execution_generation` for interrupt | present | `api/canonical-protocol.ts:420-426` | — | read |
+| 1a | respond delivery check | present | `api/canonical-protocol.ts:558-572` | A respond on a down socket returns `false` | read |
+| 1a | `clarify_batch: true` | present | `api/client.ts:478`; gate `apps/shared/src/json-rpc-channel.ts:603`; backend `tui_gateway/methods_voice.py:551` | — (always conditional on `canonical_clarify_batch`, which the backend always answers) | read |
+| 2 | Declaration, import allowlist, 10 s deadline | present | `sdk/runtime.ts:61-67`; `contrib/runtime-loader.ts:78`, `:345-406` | — | read |
+| 2 | Load root and unified-package copy | present | `electron/desktop-plugins-root.ts:1-23`, `:140-158`; `electron/fs-ipc.ts:151-170` | Plugin-launcher profile homes skipped; catalog install-origin file | read |
+| 2 | Desktop `HERMES_HOME` on Windows | present | `electron/data-paths.mjs:26-66` (unchanged); `electron/main-hermes-home.ts:11-21` | Wrapped in a helper | read |
+| 2 | Enablement (opt-in, `hermes.desktop.pluginDecisions.v2`) | present | `contrib/runtime-loader.ts:536-540`, `:666-678`; `contrib/plugins-store.ts:47`, `:125-170` | — | read |
+| 2 | Trust | present | `desktop-plugin-sdk.md:2490-2518` | — | read |
+| 2 | Lifecycle without an open tab | present | `contrib/runtime-loader.ts:499-540`, 5 s poll `:580` | Scans no longer overlap | read |
+| 2 | Timers in hidden windows | **differs** | `electron/main.ts:1237-1254`; `electron/stream-throttle.ts` | W10 | read |
+| 2 | Native approvals / clarify | present | `…/gateway-event/approval-request.ts:23-90`; `server-requests.ts:271-350` | Code moved | read |
+| 3 | Dispatch, error codes | present | `gateway/session_controls.py:331-434` | `plugin.*` tried before `-32601` (`:409-410`); new reasons `queue_full`, `plugin_rpc_failed` | read |
+| 3 | `runtime.describe` | differs (additive) | `session_controls.py:601-613`; contract `tui_gateway/contracts/canonical.py:398-418` | The six capabilities stay; new `plugin-rpc-v1`, `session-client-v1`, `session-transcript-v1`, `session-list-picker-v1`, `session-list-cursor-v1`, `client-identity-v1`, `client-activity-v1`; `session_create.parameters` gains `client`; `profile_id` still the home path (`gateway/run_runtime.py:64`) | read |
+| 3 | `session.create` | differs (additive) | contract `tui_gateway/contracts/canonical_sessions.py:22-58`; `session_controls.py:528-592`; `gateway/session_local.py:306-418`; id `persistence/sqlite/_state/keys.py:70-73` | Same id formula, `request_id` rules (`session_local.py:357-376`), title-first (`session_controls.py:553`), cwd check (`session_policy.py:457-459`), `tool` hidden from lists (`persistence/sqlite/conversation/sessions.py:278`); new optional `client` label; toolset semantics W3 | read; create params exercised only in e2e (not yet at v0.23.6) |
+| 3 | `session.info` | present | `session_controls.py:615-620`; `gateway/session_local_inventory.py:134-206` | New fields `client`, `archived` | read |
+| 3 | `prompt.submit` | present | contract `canonical_sessions.py:248-273`; `session_controls.py:847-858`, `:911-934`; `gateway/session_authority.py:737-809`; digest `persistence/sqlite/authority/_admission_store.py:79-87` | `submission_id` still required, subscription still required; `surface_v1.client` stripped from the retry identity | read |
+| 3 | `prompt.receipt` | present | `canonical.py:45-60`; `session_controls.py:959-971`; `session_authority.py:832-853`; `gateway/session_results.py:66`, `:114` | — | read |
+| 3 | `session.resume` | present | `canonical_sessions.py:61-77`, snapshot `:151-175`; `session_controls.py:682-801` | New side effect: fires `on_session_open` (W6) | read |
+| 3 | `session.events.since` | present | `canonical_sessions.py:334-360`; `session_controls.py:828-846`; ring `tui_gateway/event_replay.py:30-36` | A call from a non-holding connection counts as reconnect | read |
+| 3 | Pending clarify / approval | **differs** | `gateway/session_pending_controls.py:19-110`; `gateway/session_server_requests.py:23`, `:182-183` | Clarify 90 s (W4); new approval server-request kinds `access` / `network` with no `command` (`tui_gateway/contracts/server_requests.py:176-233`) — `pendingPrompts` would label them without text | read |
+| 3 | Stop (`session.interrupt`, `prompt.cancel`, `prompt.resolve_unknown`) | present | `session_controls.py:973-1007`; `session_authority.py:932`, `:997-1027` | `message.complete` gains `paused` | read |
+| 3 | Session lifetime vs socket close | present | `session_controls.py:1041-1083`; `gateway/session_viewer_close.py:180-238`; grace `config_defaults.py:2262` | — | read |
+| 3 | Legacy sidecar reap | present | `config_defaults.py:1004`; `tui_gateway/session_reaper.py` | Reaper moved | read (partial) |
+| 4 | `plugin.yaml` fields, `requires_hermes` | present | `hermes_cli/plugins_manifest.py:33`, `:362`, `:463-504`, `:559` | New `optional_env` | read; load exercised |
+| 4 | Discovery | present | `hermes_cli/plugins_discovery.py:30`, `:138-209` | Identity rules in `hermes_cli/plugin_identity.py`; `.install-*`/`.update-*` skipped | exercised (load) |
+| 4 | Enablement gate | present | `plugins_discovery.py:265`, `:315` | Matches key, manifest name, legacy keys | exercised |
+| 4 | `register(ctx)` and load deadline | present | `hermes_cli/plugins_loader.py:106`, `:603-690`; 10 s `config_defaults.py:1665` | Some registrations held until `register()` succeeds; version check now `hermes_fit_error` (`:271`) | exercised |
+| 4 | `ctx.register_tool` | differs (additive) | `hermes_cli/plugins_context.py:282`; `tools/registry.py:778` | New `default_platforms=()` | exercised |
+| 4 | Toolset exposure | present | `tools/toolsets.py:886-897`, `:977` (was `hermes_cli/tools_config.py`) | Plugin can narrow with `default_platforms` | read |
+| 4 | Host-set `session_id`, context vars | differs (additive) | `tools/calls.py:238-243`, `:295`; `tools/registry.py:1014-1031`; `gateway/session_context.py:244`; bound `tui_gateway/server.py:911-930` | New kwarg `conversation_id`, vars `HERMES_SESSION_ACTOR_ID/NAME`; undeclared args refused (W2) | exercised |
+| 4 | Blocking handler, deadline, interrupt | differs (module moved) | 420 s `agent/tool_executor.py:148`; poll `:865`; grace `:986-992`; async cap `tools/context.py:446` | W1 | exercised (host test) |
+| 5 | `dashboard/manifest.json` | present | `hermes_cli/web_server_dashboard.py:597`, `:751` | Enable gate looser (W11) | exercised (mount) |
+| 5 | `plugin_api.py` contract | present | `web_server_dashboard.py:1356`, `:1404-1407` | Imported via `plugin_isolation.import_user_code` | exercised |
+| 5 | Mount path | differs | `web_server_dashboard.py:1155`, `:1411-1414`; `web_server.py:882` | Same prefix; per-request secret scope (W11) | exercised |
+| 5 | Serving process | present | `gateway/run_api.py:1-13`; `hermes_cli/web_server_plugin_profiles.py:54`, `:301`; `config_defaults.py:987` | Secondary-profile answers drop `Set-Cookie` | read |
+| 5 | Host authentication | present | `hermes_cli/dashboard_auth/native_http.py` (unchanged); `web_server.py:467`, `:490` | — | exercised (401 cases) |
+| 5 | Caller identity (`native_http_principal`) | present | `gateway/runtime_bootstrap.py:37-56` (unchanged) | — | read |
+| 5 | Gateway JSON-RPC method from a plugin | **present (new)** | W5 | Was `missing` | read |
+| 5 | `plugin_db` | present | `plugins/plugin_storage.py:27`, `:37` | `FileNotFoundError` for a deleted named profile | exercised |
+| 6 | `broadcast_plugin_event` | present | `hermes_cli/plugin_events.py:71-93`; `tui_gateway/server.py:620-640` | Under `plugins.isolation: host` only `emit_to_session` has a forwarder (inferred) | exercised (frames) |
+| 6 | `ctx.emit` | present | `hermes_cli/plugins_context.py:865-884` | Moved | read |
+| 6 | `ctx.socket('/events')` / plugin websocket | present | `web_server_plugin_profiles.py:295-308` | — | read |
+| 7 | browser-harness / Pillow override | present | `pyproject.toml:147`, `:187`, `:671-697`; `uv.lock:552-559` | Same conflict; Makefile workaround kept | exercised (`make dev-env`) |
+| 8 | Version lookup from git | differs (minor) | `hermes_cli/version_info.py:62`, `:69-75`, `:106`, `:258`, `:305` | git gets no stdin; missing git → `unknown`, which lets the plugin load; CalVer fallback still 0.21.5 | read |
 
 ## 1 Desktop SDK calls
 
@@ -463,8 +582,8 @@ or the real home only with that go-ahead (4b).
    ```
 3. WSL backend, inside the distro: `hermes --version`, `hermes gateway status`, `uname -r`,
    and `wsl -l -v` from PowerShell.
-4. Compare the backend commit with `ad2b705` / `v0.22.6`. If it is neither, record the
-   commit or tag. The tables above hold only for these two revisions; on a newer build,
+4. Compare the backend commit with the pin, `v0.23.6` (`a6d60eda`). If it differs, record the
+   commit or tag. §0 holds for v0.23.6 and §1–§8 for `ad2b705` / `v0.22.6`; on another build,
    re-run this document's checks against that tag first (on Linux).
 
 ### 3 Plugin roots and enablement on this machine

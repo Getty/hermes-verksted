@@ -18,7 +18,7 @@
 # Installing into a real Hermes home or Hermes Desktop is the maintainer's call: no target here
 # writes outside .dev/ unless `make install INSTALL_HOME=… I_MEAN_IT=1` says so.
 
-HERMES_REF  := ad2b705b4995a958b0a795e9097be661e2d1ef63
+HERMES_REF  := a6d60eda2aa6d0bf59189a79647ca8e35600a141
 HERMES_REPO ?= https://github.com/NousResearch/hermes-agent.git
 
 DEV      := $(CURDIR)/.dev

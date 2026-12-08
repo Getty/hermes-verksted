@@ -26,7 +26,7 @@ SKILL = PACKAGE / "skills" / "verksted" / "SKILL.md"
 DEMO = REPO / "examples" / "verksted-demo"
 STEPS = sorted(p.parent for p in DEMO.glob("workflow/*/AGENTS.md"))
 PROBE = Path(__file__).with_name("hermes_skill_probe.py")
-PINNED = "ad2b705b4995a958b0a795e9097be661e2d1ef63"
+PINNED = "a6d60eda2aa6d0bf59189a79647ca8e35600a141"
 
 # What the fix pass adds to verksted/__init__.py (k7 could not edit it): register() ends with
 # `_register_skill(ctx)`, and this helper sits below register(). Native plugins get no skills/

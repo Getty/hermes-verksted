@@ -2,7 +2,8 @@
 // Hermes session through the public Desktop SDK, then follows it until Hermes reports the end. It
 // also carries out follow-up turns (`verksted send`) and stop requests (`verksted cancel`).
 //
-// Calls checked against Hermes ad2b705 (docs/hermes-interfaces.md, docs/toolset-check.md):
+// Calls checked against Hermes ad2b705 and re-checked against v0.23.6 = a6d60eda (k12;
+// docs/hermes-interfaces.md, docs/toolset-check.md):
 // host.profileRoutes / requestProfile / retainProfile / openSession, ctx.rest, ctx.onEvent, and
 // the canonical gateway verbs listed in ALLOWED_CALLS. No JSX, no build: the file is loaded as is.
 
@@ -159,7 +160,7 @@ export function sameIdentity(stored, current) {
  *  secret prompt, …) count as a Rückfrage, named by their method only: their params can carry what
  *  the user types.
  *  The client also copies every `prompts[]` entry into `open_requests` under its prompt id
- *  (canonical-protocol.ts:756-758), so each id counts once. */
+ *  (canonical-protocol.ts:782-784 at v0.23.6), so each id counts once. */
 export function pendingPrompts(snapshot) {
   const out = []
   const seen = new Set()
@@ -349,7 +350,7 @@ export function createWorker({ host, rest, owner, log = () => {}, sleep, now = (
   let disposed = false
   // Bumped whenever the primary gateway socket may have been replaced. A session attached before
   // the bump is no longer attached on the new socket, and the client would resume it unseen before
-  // a prompt.submit (client.ts:46-53, :482-499): such a session is re-attached and checked first.
+  // a prompt.submit (client.ts:53-64, :553-570 at v0.23.6): such a session is re-attached and checked first.
   let epoch = 0
 
   const publish = patch => {

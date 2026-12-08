@@ -13,7 +13,7 @@ acceptance runs are still open (`docs/windows-acceptance.md`). **On Windows, sta
 - **Rules + delegation:** shared house rules via the skilletor bundle `getty-house@getty`;
   lanes and hazards in `.claude/rules/verksted-rules.md` (auto-loaded).
 - **Board:** `karr list --compact`.
-- **Build / test:** `make dev-env` once (pinned Hermes ad2b705 + venv in `.dev/`), then
+- **Build / test:** `make dev-env` once (pinned Hermes v0.23.6 = a6d60eda + venv in `.dev/`), then
   `make test` — pytest on `tests/agent` (incl. a contract test against the pinned Hermes)
   plus `node --test` on `tests/desktop`; green before `review`. `make test-e2e` runs the
   Linux end-to-end suite (real Hermes backend, Node stand-in for the Desktop renderer;

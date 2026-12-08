@@ -28,8 +28,9 @@ def register(ctx) -> None:
 def _register_skill(ctx) -> None:
     """The bundled Hermes skill skills/verksted/SKILL.md, served as ``verksted:verksted``.
 
-    A native plugin's skills/ directory is not discovered at Hermes ad2b705; only
-    ``ctx.register_skill`` (hermes_cli/plugins_content.py) lists it. A broken or missing SKILL.md
+    A native plugin's skills/ directory is not discovered at Hermes ad2b705 nor at v0.23.6 (there
+    only portable plugin.json packages get it, plugins_loader.py:786-801); only
+    ``ctx.register_skill`` (hermes_cli/plugins_content.py:32) lists it. A broken or missing SKILL.md
     is logged and costs the tool nothing: the tool stays registered without its guidance.
     """
     import logging

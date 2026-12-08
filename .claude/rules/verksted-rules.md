@@ -39,7 +39,8 @@ like any publication.
   nothing about drive letters, spaces and umlauts in paths, junctions, the WSL path space or a
   console window popping up. Until the maintainer has run a scenario on Windows, the report
   says "not exercised on Windows".
-- **The Hermes interfaces move.** The design was checked against Hermes `ad2b705`; the
+- **The Hermes interfaces move.** The design was checked against Hermes `ad2b705` and re-checked against `v0.23.6`
+  (`a6d60eda`, the maintainer's Windows build, k12); the
   references in `hermes-plugin-engineering` are pinned to another commit. A call that matches
   the docs but is missing in the installed build fails only inside the GUI. Check each SDK and
   gateway call against the target build before building on it, and name that build in the report.

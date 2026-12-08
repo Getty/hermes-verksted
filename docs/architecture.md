@@ -1,6 +1,6 @@
 **Arbeitsname: Verksted.** Ein Ordner wird zu einem dauerhaften Hermes-Arbeitsbereich; Unterordner können einzelne Prozessschritte abbilden. Ein mitgelieferter Skill veranlasst den Hauptagenten, ein kleines Plugin-Tool aufzurufen. Dieses startet oder setzt eine reguläre Hermes-Session im passenden Ordner fort, optional mit einem anderen Profil und eingeschränkter Tool-Auswahl.
 
-**Zielumgebung:** offizielles Hermes Desktop unter Windows mit seinem vorhandenen Backend. Die nachfolgenden Verksted-Dateien und Tool-Aktionen sind ein Entwurf. Die Hermes-Schnittstellen wurden am 3. November 2026 gegen `ad2b705b4995a958b0a795e9097be661e2d1ef63` geprüft; vor Umsetzung wird der tatsächlich installierte Desktop-/Backend-Build abgeglichen.
+**Zielumgebung:** offizielles Hermes Desktop unter Windows mit seinem vorhandenen Backend. Die nachfolgenden Verksted-Dateien und Tool-Aktionen sind ein Entwurf. Die Hermes-Schnittstellen wurden am 3. November 2026 gegen `ad2b705b4995a958b0a795e9097be661e2d1ef63` geprüft und am 8. Dezember 2026 gegen `v0.23.6` (`a6d60eda2aa6d0bf59189a79647ca8e35600a141`) erneut abgeglichen (`docs/hermes-interfaces.md`); vor Umsetzung wird der tatsächlich installierte Desktop-/Backend-Build abgeglichen.
 
 # 1 Aufbau des Plugins
 

@@ -1,6 +1,8 @@
 Revision history for Verksted
 
 {{$NEXT}}
+  - Requires Hermes >= 0.23.6 (checked against v0.23.6, a6d60eda); the
+    interrupt check uses tools.context.
   - status and wait on a run still waiting for the Desktop part say whether
     a Verksted Desktop part has polled this profile and how long ago
     (desktop_last_poll_s); nothing is restarted because of it.

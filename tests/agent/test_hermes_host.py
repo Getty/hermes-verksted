@@ -69,7 +69,7 @@ def test_post_compaction_never_raises_into_hermes(monkeypatch, caplog):
 
 
 def test_interrupt_follows_the_calling_thread():
-    from tools.interrupt import set_interrupt
+    from tools.context import set_interrupt
     host = HermesHost(Ctx())
     assert host.is_interrupted() is False
     set_interrupt(True)

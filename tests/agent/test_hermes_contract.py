@@ -1,4 +1,4 @@
-"""Contract test against the pinned Hermes (ad2b705 in .dev/hermes-agent): the real plugin loader
+"""Contract test against the pinned Hermes (v0.23.6 = a6d60eda in .dev/hermes-agent): the real plugin loader
 loads and registers the package from a throwaway HERMES_HOME, the real dispatcher invokes the
 tool, and the real dashboard host mounts and authenticates the plugin API on the same store.
 
@@ -15,7 +15,7 @@ import pytest
 from conftest import HERMES_SRC, VENV_PYTHON
 
 PROBE = __file__.replace("test_hermes_contract.py", "hermes_contract_probe.py")
-PINNED = "ad2b705b4995a958b0a795e9097be661e2d1ef63"
+PINNED = "a6d60eda2aa6d0bf59189a79647ca8e35600a141"
 
 
 def _pinned_revision() -> str:
@@ -61,7 +61,12 @@ def test_real_hermes_loads_registers_and_invokes_the_plugin(hermes_ready, throwa
     assert out["plugin"] == {"found": True, "enabled": True, "error": None}
     assert out["entry"] == {"toolset": "verksted", "is_async": False, "schema_name": "verksted"}
 
-    assert out["forged"]["error"]["code"] == "bad_args"
+    # Invariant 5: a session_id in the tool args never becomes the parent binding. v0.23.6 refuses
+    # undeclared args of a closed plugin schema before the handler runs (tools/arg_validation.py).
+    assert "NOT invoked" in out["forged"]["error"], out["forged"]
+    assert "FORGED" not in json.dumps(out["forged_direct"].get("run", {})), out["forged_direct"]
+    # Every stored run, forged attempts included, is bound to the host-set session and nothing else.
+    assert out["parents"] == ["parent-sid"], out["parents"]
     run = out["run"]
     assert run["ok"] and run["state"] == "waiting_for_gui", run
     # A standalone HERMES_HOME is its own default root (hermes_constants.get_default_hermes_root).

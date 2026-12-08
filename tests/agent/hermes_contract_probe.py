@@ -53,6 +53,11 @@ try:
         return json.loads(raw)
 
     out["forged"] = call({"action": "run", "folder": workspace, "task": "x", "session_id": "FORGED"})
+    # Defense in depth: past the dispatcher's closed-schema gate, straight into the handler.
+    from tools.registry import registry  # noqa: E402
+    out["forged_direct"] = json.loads(registry.get_entry("verksted").handler(
+        {"action": "run", "folder": workspace, "task": "x", "session_id": "FORGED", "wait_seconds": 0},
+        task_id="task-1", session_id="parent-sid"))
     out["run"] = call({"action": "run", "folder": workspace, "task": "Say hello", "wait_seconds": 0})
     out["status"] = call({"action": "status", "handle": out["run"].get("handle")})
     out["busy"] = call({"action": "run", "folder": workspace, "task": "again", "wait_seconds": 0})
@@ -74,6 +79,10 @@ try:
 finally:
     clear_session_vars(tokens)
 out["frames"] = [f for f in frames if "plugin." in json.dumps(f)]
+import sqlite3  # noqa: E402
+_db = sqlite3.connect(str(home / "plugin-data" / "verksted" / "data.db"))
+out["parents"] = sorted({r[0] for r in _db.execute("SELECT parent_session_id FROM runs")})
+_db.close()
 out["store_file"] = (home / "plugin-data" / "verksted" / "data.db").is_file()
 
 # The same store through the real dashboard host: auth middleware, mount, plugin API.

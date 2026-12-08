@@ -2,7 +2,8 @@
 
 Start here when you are the Claude Code session on the maintainer's Windows machine. The
 package was built and tested on Linux overnight on 2026-11-03, against Hermes `ad2b705`
-(v0.22.6-414). **Nothing has been exercised on Windows or in the real Hermes Desktop.** Your
+(v0.22.6-414); since k12 (2026-12-08) the pin is `v0.23.6` (`a6d60eda`), the build on the
+Windows machine. **Nothing has been exercised on Windows or in the real Hermes Desktop.** Your
 job is the part Linux cannot do: run the package in the real Desktop and its backend, record
 what happens, and turn the results into cards.
 
@@ -69,7 +70,7 @@ Then, in the Windows checkout:
 
 1. **Record the build (k1).** Follow `docs/hermes-interfaces.md` "Windows check for the
    maintainer" §1–3: Desktop version and install stamp, backend version and commit, native or
-   WSL backend, plugin roots. If the build is not `ad2b705` / `v0.22.6`, compare the interfaces
+   WSL backend, plugin roots. If the build is not `v0.23.6` (`a6d60eda`), compare the interfaces
    of that document first (§5 console checks) — the design depends on them, and a call that is
    missing only fails inside the GUI.
 2. **Package and install** into the throwaway home: on Linux `make package` builds
@@ -110,7 +111,7 @@ decisions. Each is reversible; most need no schema change.
 | Result | P4 option B: the result keeps the clipped final answer, a bounded summary and checked output references | k10, proposal for arch §4 |
 | Result | P6–P9: outputs are checked against the workspace root, in the plugin API at `finished`; Verksted appends its own result-block request to the task; the check proves existence and containment, not authorship | k10 |
 | Config | arch §3 "without toolsets the target profile's defaults apply within the ceiling" contradicts D1 (a) | k5 drift, wording is the maintainer's call |
-| Release | `requires_hermes: ">=0.22.6"` has no upper bound | k9 |
+| Release | `requires_hermes: ">=0.23.6"` (k12; `">=0.22.6"` before) has no upper bound | k9 |
 | Desktop | the last Desktop poll is kept in the store's `meta` table; `status` reports `desktop_last_poll_s`, a poll counts as recent up to 60 s; nothing starts or restarts because of it | k9 |
 | Desktop | without `profileRoutes`, `requestProfile`, `retainProfile` or `openSession` the Desktop part starts nothing and shows "Hermes Desktop zu alt für Verksted"; a 404 from the plugin API shows "Agent-Teil nicht aktiviert" | k9 |
 | Skill | the skill description is cut to Hermes' 60-character row: "Folder tasks and workflow steps in own sessions: run, track." | k9 |

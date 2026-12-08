@@ -5,8 +5,12 @@ Question from `docs/architecture.md` §3 and §7.1 (verksted-core invariant 7): 
 learn the session's **effective** tool set reliably enough to refuse a start that exceeds
 the request or the ceiling?
 
-Checked against Hermes **`ad2b705`** (= v0.22.6-414, the design's pin) and compared with tag
-**`v0.22.6`**. Every claim is marked:
+Checked against Hermes **`ad2b705`** (= v0.22.6-414, the design's pin until k12) and compared
+with tag **`v0.22.6`**. The line numbers below are those revisions'; the pin is now `v0.23.6`
+(`a6d60eda`), and what moved there is in `docs/hermes-interfaces.md` §0. **§2 and §8 need a
+re-run at v0.23.6:** an explicit `toolsets` list now drops every plugin toolset and MCP server it
+does not name (`gateway/session_policy.py:670-748`, Hermes `410176be97`; §0 W3), so their results
+table and the usability decision describe `ad2b705` only. Every claim is marked:
 
 - **[read]**: taken from the source at the cited lines.
 - **[exercised]**: run in an in-process harness on Linux. The harness is the real

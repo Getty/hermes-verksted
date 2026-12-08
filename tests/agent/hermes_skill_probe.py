@@ -31,7 +31,7 @@ if spec["mode"] == "full":
     from agent.skill_utils import parse_frontmatter  # noqa: E402
     from tools.skills_tool import skill_view, skills_list  # noqa: E402
     from tools.skills_tool_plugin import _INJECTION_PATTERNS  # noqa: E402
-    from tools.threat_patterns import scan_for_threats  # noqa: E402
+    from approval.threat_patterns import scan_for_threats  # noqa: E402
 
     import toolsets  # noqa: E402
 

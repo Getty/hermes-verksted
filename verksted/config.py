@@ -36,7 +36,7 @@ MAX_DEPTH = 64
 _KEYS = ("version", "profile", "toolsets")
 _FORBIDDEN = ("api_key", "base_url", "provider", "model", "env", "mcp_servers")
 _MAX_BYTES = 64 * 1024
-# hermes_constants.PROFILE_ID_RE at ad2b705 (profile ids are lowercase on disk).
+# hermes_constants.PROFILE_ID_RE at ad2b705, unchanged at v0.23.6 (:415; profile ids are lowercase on disk).
 _PROFILE_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 # Verksted adds no_mcp itself (decision M3); its own toolset is never granted by a folder, so a
 # child in another profile cannot start further runs past the recursion guard.

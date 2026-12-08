@@ -7,7 +7,8 @@ Subfolders can stand for the steps of a process. First target: the official Herm
 on Windows.
 
 **Status:** 0.1.0, unreleased. Built and tested on Linux against Hermes `ad2b705`
-(v0.22.6-414) with a real Hermes backend and a Node stand-in for the Desktop renderer. **Not
+(v0.22.6-414) with a real Hermes backend and a Node stand-in for the Desktop renderer, then
+re-pinned to Hermes `v0.23.6` (`a6d60eda`), the build the maintainer runs on Windows (k12). **Not
 yet exercised on Windows or in the real Hermes Desktop** — the acceptance runs are written
 down in [docs/windows-acceptance.md](docs/windows-acceptance.md).
 
@@ -36,11 +37,11 @@ against Hermes are in [docs/hermes-interfaces.md](docs/hermes-interfaces.md) and
 
 | Component | Checked against | How |
 |---|---|---|
-| Hermes backend | `ad2b705` (v0.22.6-414), interfaces compared with tag `v0.22.6` | Linux: contract and e2e tests |
-| Hermes Desktop | source at `ad2b705` | read only; the Node stand-in mirrors its canonical client |
+| Hermes backend | `v0.23.6` (`a6d60eda`); before k12 `ad2b705` (v0.22.6-414) | Linux: contract tests at `v0.23.6`; e2e tests at `ad2b705`, re-run at `v0.23.6` pending (k12) |
+| Hermes Desktop | source at `v0.23.6` (`a6d60eda`) | read only; the Node stand-in mirrors the canonical client it was ported from at `ad2b705` |
 | Windows Desktop + backend | — | **open** (k1, k4) |
 
-`plugin.yaml` declares `requires_hermes: ">=0.22.6"`; Hermes enforces it at install and load.
+`plugin.yaml` declares `requires_hermes: ">=0.23.6"`; Hermes enforces it at install and load.
 On a Hermes run from a git checkout, a slow `git` can make Hermes report an older version and
 skip the plugin (a `Plugin 'verksted' skipped: requires hermes …` WARNING in
 `logs/errors.log`; [docs/hermes-interfaces.md](docs/hermes-interfaces.md) §8). Packaged builds

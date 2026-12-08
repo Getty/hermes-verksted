@@ -1,23 +1,25 @@
 """The tool handler's view of Hermes. Every Hermes import is inside a method, so importing the
 plugin stays cheap and the tool tests run against a fake host without Hermes.
 
-Interfaces read at Hermes ad2b705 (docs/hermes-interfaces.md §4):
+Interfaces read at Hermes ad2b705 and re-checked at v0.23.6 = a6d60eda (k12; docs/hermes-interfaces.md
+§0, §4); line numbers are v0.23.6's:
 
-- dispatch kwargs ``session_id``/``task_id``/``user_task`` (``model_tools._execute_tool``);
+- dispatch kwargs ``session_id``/``task_id``/``user_task`` (``tools.calls._execute_tool``, :238);
 - ``gateway.session_context.get_session_env`` — ``HERMES_SESSION_KEY`` is the stable route key
   of the calling session (canonical local sessions: built from the session id as chat id),
   ``HERMES_SESSION_CHAT_ID`` the canonical session id;
 - ``ctx.profile_name`` and ``hermes_constants.get_hermes_home()`` (both follow a context-local
   home override, so a multiplexed profile's turn sees its own home);
 - ``hermes_cli.plugin_events.broadcast_plugin_event`` (doorbell, C15);
-- ``tools.interrupt.is_interrupted`` (C18; not on the public plugin list, the lint warns);
+- ``tools.context.is_interrupted`` (C18; moved from ``tools.interrupt`` in v0.23.6, Hermes 9c5fe135c6,
+  the old name only through the compat finder; not on the public plugin list, the lint warns);
 - ``ctx.get_config`` — the calling profile's ``plugins.entries.verksted.settings.<key>`` from the
-  ``config.yaml`` under ``get_hermes_home()`` (hermes_cli/plugins.py:266-277), declared in
+  ``config.yaml`` under ``get_hermes_home()`` (hermes_cli/plugins_context.py:75), declared in
   ``plugin.yaml`` ``config_schema`` (card k5);
 - ``hermes_constants.PROFILE_ID_RE`` / ``get_default_hermes_root`` / ``named_profile_is_live``
-  (:302-440): a profile's home, the way ``hermes_cli.profiles.get_profile_dir`` and
-  ``profile_exists`` resolve it (:437-461; that module is not public);
-- ``hermes_constants.is_wsl`` / ``translate_cwd_for_wsl_backend`` (:1221-1266; card k6).
+  (:316-447): a profile's home, the way ``hermes_cli.profiles.get_profile_dir`` and
+  ``profile_exists`` resolve it (:442-457; that module is not public);
+- ``hermes_constants.is_wsl`` / ``translate_cwd_for_wsl_backend`` (:1354, :1388; card k6).
 """
 
 from __future__ import annotations
@@ -91,16 +93,16 @@ class HermesHost:
             logger.warning("verksted: doorbell failed", exc_info=True)
 
     def is_interrupted(self) -> bool:
-        from tools.interrupt import is_interrupted
+        from tools.context import is_interrupted
         return bool(is_interrupted())
 
     def yield_requested(self) -> bool:
         """A mid-turn user message: ``redirect()`` asks the tool worker threads to yield
-        (agent/interrupt_control.py:346-359). Taken like ``process_registry.wait`` does
-        (tools/process_registry.py:2084), also for a deadline worker acting for the tool thread."""
+        (agent/interrupt_control.py:323-359). Taken like ``process_registry.wait`` does
+        (terminal_backends/process_registry.py:1640-1669), also for a deadline worker acting for the tool thread."""
         import threading
 
-        from tools.interrupt import acting_for_tid, consume_yield
+        from tools.context import acting_for_tid, consume_yield
         return bool(consume_yield(threading.current_thread().ident) or consume_yield(acting_for_tid.get()))
 
     def sleep(self, seconds: float) -> None:

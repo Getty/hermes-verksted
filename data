@@ -1,0 +1,25 @@
+---
+claimed_at: 2026-12-08T06:56:32Z
+claimed_by: verksted-worker
+class: standard
+completed: 2026-12-08T08:17:20Z
+created: 2026-12-08T06:33:40Z
+id: 14
+priority: high
+started: 2026-12-08T06:34:02Z
+status: done
+tags:
+- step-3
+- interfaces
+title: 'Rückfrage survives the 90 s clarify timeout: wait ends on on_session_prompt,
+  status reports an expired question'
+updated: 2026-12-08T08:17:20Z
+---
+
+Brief 2026-12-08 B1 (c)+(b). Hermes v0.23.6 clarify timeout is 90 s (config_defaults.py:219). (c) An on_session_prompt hook (gateway/session_prompt_hooks.py) records "child waits for an answer" in the store; verksted wait returns at once when the child of a run asks a Rückfrage or Freigabe, so the parent agent reports it immediately. (b) If it still times out (timed_out / unanswered), status reports "Frage abgelaufen" and the hint tells the user to answer by writing into the child session. Never change the user agent.clarify_timeout. Invariant 9 holds: the hook only observes. With tests; mutation probe.
+
+2026-12-08 06:38 Read at a6d60eda: on_session_prompt/_settled are valid hooks (hermes_cli/plugins.py:155-159), fired off-thread in the owner profile scope (gateway/session_prompt_hooks.py:131-159). Batch clarify of a Desktop turn goes through session_server_requests._ask (:186-225): hook fires only when a viewer transport is attached (_ask returns early at :187 without one, no hook), settled reason timeout|interrupted|resolved. Approvals: PendingControls via register_approval (session_authority.py:1121-1126), settled reason always 'settled'. Plan: schema 3 with a prompts table filled by the hooks, wait returns on an unreported prompt or expiry, status shows Frage abgelaufen.
+
+Fertig zur Review (k14, B1 c+b). Hooks on_session_prompt/_settled registriert (__init__.py, plugin.yaml provides_hooks, hermes_host.py), nur beobachtend; Store-Schema 3 mit Tabelle prompts (Alias-Aufloesung ueber resolve_session, nur Kind-Runs in submit_requested/running). wait endet sofort mit wait_end needs_user bzw. question_expired; status/wait zeigen label 'Frage abgelaufen' + questions_expired fuer clarify mit settled_reason timeout; Hinweis: Nutzer antwortet per Nachricht in die Kind-Session (Session oeffnen). clarify_timeout unangetastet. SKILL.md Schritt 5 + Tabelle aktualisiert. Contract-Probe treibt echte Hermes-Pfade an a6d60eda (session_server_requests._ask -> request_opened/settled, PendingControls + control_opened) - gruen. Mutationsprobe: needs_user-Fruehreturn aus -> 3 rot; question_expired-Fruehreturn aus -> 1 rot; EXPIRED_REASONS=() -> 7 rot; restauriert. make test: 289 pytest + 93 node gruen. Grenzen: Batch-clarify ohne angehaengten Viewer feuert keinen Hook (_ask kehrt bei leerem transports() sofort zurueck, session_server_requests.py:184); Kinder unter gewechseltem Profil (k5) sieht der Eltern-Store nicht (Hooks laufen im Owner-Profil); Freigaben settlen immer mit reason 'settled', Ablauf daher nur fuer clarify. Nicht auf Windows geprueft; e2e nicht gelaufen (Test-Writer).
+
+2026-12-08 08:17 Committed b7a8a3e (hooks, early wait, Frage abgelaufen), e2e claims 751f080

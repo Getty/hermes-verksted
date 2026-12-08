@@ -1,0 +1,29 @@
+---
+claimed_at: 2026-12-08T07:00:06Z
+claimed_by: verksted-worker-toolsets
+class: standard
+completed: 2026-12-08T08:17:29Z
+created: 2026-12-08T06:33:40Z
+id: 15
+priority: high
+started: 2026-12-08T06:34:07Z
+status: done
+tags:
+- step-2
+- toolsets
+title: Child sessions never steer Claude Code sessions unless .verksted.yaml lists
+  claude_code_sessions
+updated: 2026-12-08T08:17:29Z
+---
+
+Brief 2026-12-08 D1 (a). The hermes-claude-code-sessions toolset (claude_code_sessions) is on by default and reaches a verksted child without an explicit toolsets list. Rule: a child gets it only when .verksted.yaml names the toolset explicitly; it must not slip in through a missing list. With test; mutation probe.
+
+2026-12-08 06:43 Measured at v0.23.6 (a6d60eda, in-process gateway dispatch, throwaway home under .dev/k16, stand-in plugin with toolset claude_code_sessions): default case (no toolsets) gets claude_code_sessions (and verksted); [file] drops it; [file, claude_code_sessions] grants it; known_plugin_toolsets.cli=[claude_code_sessions] removes it from the default but also from the parent in the same profile. No create-time exclusion exists (CREATE_FIELDS gateway/session_policy.py:15-20 and the Desktop allowlist canonical-protocol.ts:542 carry no disabled_toolsets). Chosen mechanism: the Desktop check refuses a default-case session whose effective set holds claude_code_sessions (toolsets_exceeded, extra named); explicit lists are already covered (Hermes drops it unless named; the extra check refuses it otherwise). Lives in desktop/plugin.js checkInfo - file held by the k14/k17 worker, so the patch + 2 unit tests are prepared and verified in a scratch copy (91/91 green; guard removed -> both new tests red), not applied. Agent side: test that a folder may name claude_code_sessions (test_config.py). Open: hccs at HEAD 5205b75 registers no tool yet - its toolset name claude_code_sessions is assumed from the card/plugin name.
+
+2026-12-08 06:48 PENDING: apply the prepared plugin.js guard (NAMED_ONLY_TOOLSETS = ['claude_code_sessions'], refused in checkInfo when no list was sent) + 2 unit tests in tests/desktop/plugin.test.mjs once the k14/k17 worker releases those files; the diff applies cleanly to the current working tree (dry-run) and gives 91/91 there. Mutation probe done on the scratch copy: guard removed -> both k15 tests red (actual true / expected false; actual 'running' / expected 'refused'), restored -> 91/91. e2e claim for the test-writer in the worker report. Stays in-progress.
+
+2026-12-08 06:59 Toolset name: hermes-claude-code-sessions registers no tools yet; the coordinator filed their k22 asking them to register under claude_code_sessions or tell us the name. Verksted's guard uses NAMED_ONLY_TOOLSETS = ['claude_code_sessions'] in desktop/plugin.js - one line to change if they pick another name.
+
+2026-12-08 07:00 Done (uncommitted): desktop/plugin.js NAMED_ONLY_TOOLSETS + refusal in checkInfo for the default case (no list) -> toolsets_exceeded, extra [claude_code_sessions]; lists are covered by Hermes (drops it unless named) and the extra check. Tests: tests/desktop/plugin.test.mjs two k15 tests; tests/agent/test_config.py a folder may name it. Invariant 7 of verksted-core updated. Mutation on the real tree: removed the 8-line block 'if (!Array.isArray(expected)) { ... NAMED_ONLY_TOOLSETS ... }' -> node 93 pass / 2 fail (k15 tests: actual true expected false; actual 'running' expected 'refused'); restored, cmp identical, 95/95. make test: 289 pytest + 95 node passed. e2e claim for the test-writer: default case with a claude_code_sessions stand-in -> refused, no prompt.submit; [file, claude_code_sessions] -> finished; [file] -> finished, effective [file]. Not exercised on Windows.
+
+2026-12-08 08:17 Committed aff6a6b (guard), e2e claims 751f080

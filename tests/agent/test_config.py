@@ -85,6 +85,13 @@ def test_a_list_becomes_the_request_and_the_expectation(ws):
     assert config.start_toolsets(resolve(ws)) == (["terminal", "file", "no_mcp"], ["file", "terminal"])
 
 
+def test_a_folder_may_name_the_claude_code_sessions_toolset(ws):
+    # k15: the only way a child gets it; the Desktop part refuses it in the default case.
+    write(ws, "version: 1\ntoolsets: [file, claude_code_sessions]\n")
+    assert config.start_toolsets(resolve(ws)) == (["file", "claude_code_sessions", "no_mcp"],
+                                                  ["claude_code_sessions", "file"])
+
+
 # -- inheritance and ceilings -------------------------------------------------------------------
 
 
@@ -104,7 +111,9 @@ def test_a_nearer_list_narrows_and_every_list_above_stays_a_ceiling(ws):
     resolved = resolve(ws / "a" / "b")
     assert resolved["toolsets"] == []
     assert [c["source"] for c in resolved["ceilings"]] == [str(root), str(mid), str(leaf)]
-    assert config.start_toolsets(resolved) == (["no_mcp"], [])
+    # k16: [] is sent as [] - Hermes reads an explicit empty list as none, [no_mcp] would still get
+    # context_engine under a non-default context engine (docs/toolset-check.md §2).
+    assert config.start_toolsets(resolved) == ([], [])
 
 
 @pytest.mark.parametrize("child", ["toolsets: [terminal]\n", "toolsets: [file, terminal]\n"])

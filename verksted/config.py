@@ -39,7 +39,8 @@ _MAX_BYTES = 64 * 1024
 # hermes_constants.PROFILE_ID_RE at ad2b705, unchanged at v0.23.6 (:415; profile ids are lowercase on disk).
 _PROFILE_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 # Verksted adds no_mcp itself (decision M3); its own toolset is never granted by a folder, so a
-# child in another profile cannot start further runs past the recursion guard.
+# child in another profile cannot start further runs past the recursion guard (Hermes grants a
+# plugin toolset that a list names, docs/toolset-check.md §2).
 RESERVED_TOOLSETS = ("no_mcp", "verksted")
 SETTING_KEYS = ("workspaces", "allowed_profiles", "toolset_ceiling")
 SETTINGS_PATH = "plugins.entries.verksted.settings"
@@ -270,8 +271,12 @@ def fingerprint(resolved: dict[str, Any]) -> str:
 def start_toolsets(resolved: dict[str, Any]) -> tuple[Optional[list[str]], Optional[list[str]]]:
     """``(T, E)`` from docs/toolset-check.md §6: the list sent with ``session.create`` and the
     expected effective set. ``(None, None)`` is the default case (decision D1 (a), no ceiling):
-    no ``toolsets`` are sent and the effective set is recorded at start."""
+    no ``toolsets`` are sent and the effective set is recorded at start.
+
+    A non-empty list carries ``no_mcp``, so a list never grants an MCP server (decision M3). An
+    empty list goes as ``[]``: Hermes reads an explicit empty list as none at all, while
+    ``[no_mcp]`` still gets ``context_engine`` under a non-default context engine (k16, §2)."""
     listed = resolved.get("toolsets")
     if listed is None:
         return None, None
-    return [*listed, "no_mcp"], sorted(set(listed))
+    return ([*listed, "no_mcp"] if listed else []), sorted(set(listed))

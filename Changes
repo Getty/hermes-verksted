@@ -1,6 +1,11 @@
 Revision history for Verksted
 
 {{$NEXT}}
+  - An empty toolsets list in .verksted.yaml goes to Hermes as [] and gives
+    the child no tools. A run without a toolsets list is refused when the
+    profile would give the child claude_code_sessions; a folder gets that
+    toolset only by naming it. The toolsets_exceeded hint names
+    context_engine and x_search, which Hermes can still add to a list.
   - verksted wait returns at once when a child session asks a Rückfrage or
     needs an approval (observed through the Hermes hooks on_session_prompt
     and on_session_prompt_settled, which only record). A Rückfrage that

@@ -72,11 +72,15 @@ installierten Build prüfen.
    Ausführungsgeneration + Request-ID). Ein gleichnamiges Profil auf einer anderen Verbindung
    ist ein anderes. „Session öffnen“ = `host.openSession(storedId, {profile, intent: "tab"})`
    auf der gespeicherten Verbindung.
-7. **Tools prüfen statt vertrauen.** Ohne `toolsets` gelten die Profil-Defaults innerhalb der
-   Obergrenze; eine Liste verlangt genau diese nativen Toolsets; `[]` verlangt eine wirklich
-   leere Auswahl. Plugin- und MCP-Defaults können Tools hinzufügen — deshalb wird die
-   **effektive** Auswahl vor dem ersten Prompt geprüft; überschreitet sie die Obergrenze oder ist
-   sie nicht prüfbar, wird der Start abgelehnt.
+7. **Tools prüfen statt vertrauen.** Ohne `toolsets` gelten die Profil-Defaults; Hermes nimmt
+   jedes aktivierte Plugin-Toolset und jeden MCP-Server auf und leitet sie bei jeder Auffrischung
+   neu ab — unter einer Obergrenze ist deshalb eine Liste Pflicht. Eine Liste ist ab v0.23.6
+   strikt: Plugin-Toolsets und MCP-Server bekommt sie nur, wenn sie sie nennt (Verksted hängt
+   `no_mcp` an, M3; `verksted` darf kein Ordner nennen); `[]` geht als `[]` und ist leer. Hermes
+   kann trotzdem `context_engine` und `x_search` ergänzen — deshalb wird die **effektive**
+   Auswahl vor dem ersten Prompt geprüft; überschreitet sie Liste oder Obergrenze oder ist sie
+   nicht prüfbar, wird der Start abgelehnt. `claude_code_sessions` bekommt ein Kind nur, wenn
+   `.verksted.yaml` es nennt; über die Defaults wird abgelehnt. Messung: `docs/toolset-check.md`.
 8. **Konfiguration einfrieren.** `.verksted.yaml` wird vom Arbeitsbereich bis zum Zielordner
    gelesen; fehlende Werte erben, explizite Listen ersetzen und engen die Obergrenze nur ein.
    `profile` nur aus den im Plugin freigegebenen Profilen; keine Zugangsdaten und keine

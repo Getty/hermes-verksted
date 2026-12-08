@@ -13,6 +13,9 @@ import * as React from 'react'
 export const PLUGIN_ID = 'verksted'
 export const OWN_TOOLSET = 'verksted'
 export const OWN_TOOLS = Object.freeze(['verksted']) // the tools the agent part registers in OWN_TOOLSET
+// k15: toolsets a child gets only when .verksted.yaml names them, never through the profile's
+// defaults. claude_code_sessions: hermes-claude-code-sessions, which steers Claude Code sessions.
+export const NAMED_ONLY_TOOLSETS = Object.freeze(['claude_code_sessions'])
 export const CANONICAL_PROTOCOL = 'hermes-gateway-v1'
 export const REQUIRED_CAPABILITY = 'durable-admission-v1'
 export const LEASE_S = 180          // C16: well above a minute; renewed every 30 s
@@ -231,6 +234,14 @@ export function checkInfo(info, expected, baseline, tolerateOwn = true, { lazyRe
     return { ok: false, refusal: { reason: 'toolsets_exceeded', missing: [], extra: [OWN_TOOLSET], enabled_toolsets: effective,
       detail: `the session's profile enables Verksted's own toolset; a child in another profile could start runs the recursion guard cannot see. Disable the verksted plugin in that profile or decline its toolset in the profile's Tools config` } }
   }
+  if (!Array.isArray(expected)) {
+    // The default case (no list) gets every enabled plugin toolset (k15). A list naming it is checked below.
+    const unnamed = effective.filter(name => NAMED_ONLY_TOOLSETS.includes(name))
+    if (unnamed.length) {
+      return { ok: false, refusal: { reason: 'toolsets_exceeded', missing: [], extra: unnamed, enabled_toolsets: effective,
+        detail: `the profile's defaults would give the session ${unnamed.join(', ')}, which a Verksted child gets only when .verksted.yaml names it. List the folder's toolsets in .verksted.yaml (with ${unnamed.join(', ')} if the child needs it), or use a profile without it` } }
+    }
+  }
   if (Array.isArray(expected)) {
     const want = new Set(expected)
     const have = new Set(effective)
@@ -242,7 +253,7 @@ export function checkInfo(info, expected, baseline, tolerateOwn = true, { lazyRe
     }
     if (extra.length) {
       return { ok: false, refusal: { reason: 'toolsets_exceeded', missing, extra, enabled_toolsets: effective,
-        detail: `the session would get toolsets beyond .verksted.yaml: ${extra.join(', ')}. Save the profile's Tools config once, use a slim profile, or list the toolset in .verksted.yaml` } }
+        detail: `the session would get toolsets beyond .verksted.yaml: ${extra.join(', ')}. Hermes adds context_engine under a non-default context engine and x_search with xAI credentials; use a slim profile, or list the toolset in .verksted.yaml` } }
     }
   } else if (Array.isArray(baseline)) {
     if (!effective.length && baseline.length) {

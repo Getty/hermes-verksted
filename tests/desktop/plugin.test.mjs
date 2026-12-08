@@ -749,6 +749,32 @@ test('k5: checkInfo refuses the own toolset only when told to', () => {
   assert.equal(checkInfo(info(['file']), ['file'], null, false).ok, true)
 })
 
+test('k15: a child gets the Claude Code sessions toolset only when .verksted.yaml names it', () => {
+  // The default case (no list): the profile's defaults carry it, so the start is refused, also when it
+  // turns up only in a later check.
+  const fresh = checkInfo(info(['claude_code_sessions', 'file', 'verksted']), null, null)
+  assert.equal(fresh.ok, false)
+  assert.equal(fresh.refusal.reason, 'toolsets_exceeded')
+  assert.deepEqual(fresh.refusal.extra, ['claude_code_sessions'])
+  assert.deepEqual(checkInfo(info(['claude_code_sessions', 'file']), null, ['file']).refusal.extra, ['claude_code_sessions'])
+  assert.equal(checkInfo(info(['claude_code_sessions', 'file']), null, null, true, { lazyRelaxed: true }).ok, false)
+  assert.equal(checkInfo(info(['file', 'verksted']), null, null).ok, true)
+  // A list naming it grants it; a list without it is an overreach if it shows up.
+  assert.equal(checkInfo(info(['claude_code_sessions', 'file']), ['claude_code_sessions', 'file'], null).ok, true)
+  assert.deepEqual(checkInfo(info(['claude_code_sessions', 'file']), ['file'], null).refusal.extra, ['claude_code_sessions'])
+})
+
+test('k15: a default-case run whose profile enables claude_code_sessions is refused before the submit', async () => {
+  const run = storedRun({ expected_toolsets: null })
+  delete run.create_params.toolsets
+  const env = setup({ run, handlers: happyHandlers(['claude_code_sessions', 'file', 'verksted']) })
+  await worker(env).poll()
+  assert.equal(lastStep(env.log).name, 'refused')
+  assert.equal(lastStep(env.log).data.reason, 'toolsets_exceeded')
+  assert.deepEqual(lastStep(env.log).data.extra, ['claude_code_sessions'])
+  assert.deepEqual(calls(env.log, 'prompt.submit'), [])
+})
+
 test('k5: the run view shows the resolved state', () => {
   const { configLine } = plugin
   assert.equal(configLine(storedRun()), 'Toolsets: file, terminal · Arbeitsbereich: /work/a · sha256:0123456789ab')

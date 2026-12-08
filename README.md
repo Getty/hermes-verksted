@@ -13,6 +13,13 @@ the contract and end-to-end tests pass at `v0.23.6` (k13). **Not
 yet exercised on Windows or in the real Hermes Desktop** — the acceptance runs are written
 down in [docs/windows-acceptance.md](docs/windows-acceptance.md).
 
+**Quick start** (other ways and details: [Install](#install)): `make package`, unzip
+`dist/verksted-0.1.0.zip` into `<HERMES_HOME>/plugins/`, add `verksted` to `plugins.enabled`
+in that profile's `config.yaml`, restart the gateway, then switch the Verksted Desktop part on
+(Hermes Desktop → Capabilities → Plugins → Rescan). First use: ask the main agent to have a
+task done in a folder; the child session shows up under **Verksted** in the sidebar, with
+**Session öffnen** to open its chat.
+
 ## How it works
 
 - The **agent part** (`verksted/`, Python) registers the `verksted` tool with the actions
@@ -64,7 +71,8 @@ Hermes refuses symlinks and junctions in plugin folders.
   `file:///C:/Users/<you>/src/hermes-verksted#verksted`), pinned to a commit. One run installs
   and enables both halves. Needs Git on the machine. (Not yet exercised; whether the dialog
   accepts `#verksted` is the first Windows check.)
-- **CLI:** `hermes plugins install https://github.com/Getty/hermes-verksted.git#verksted --ref <commit>`.
+- **CLI:** `hermes plugins install https://github.com/Getty/hermes-verksted.git#verksted --ref <commit>`
+  (`--ref` takes the full 40-character SHA only).
 - **Manual copy:** unzip `verksted-<version>.zip` (built with `make package`, top folder
   `verksted/`) into `<HERMES_HOME>/plugins/`, or copy `verksted/` to
   `<HERMES_HOME>/plugins/verksted/`; add `verksted` to `plugins.enabled` in that profile's

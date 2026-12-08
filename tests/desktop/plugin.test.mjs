@@ -1129,3 +1129,57 @@ test('k9: register on a Desktop without profileRoutes shows the note in the chip
     delete globalThis.__verkstedHost
   }
 })
+
+// -- k14: an expired Rückfrage; k17: unknown keeps its folder, C4: folder and site approvals --------
+
+const { approvalTarget, EXPIRED_LABEL, RESOLVE_LABEL } = plugin
+
+test('k17 C4: an access or network approval shows its folder or site, never an empty command', () => {
+  const out = pendingPrompts({ prompts: [], open_requests: [
+    { id: 'srq-a', method: 'approval', params: { kind: 'access', path: 'C:\\Users\\ana\\Berichte', access: 'read_write', risk: 'r' } },
+    { id: 'srq-n', method: 'approval', params: { kind: 'network', host: 'api.example.com', label: 'Example API' } },
+    { id: 'srq-c', method: 'approval', params: { command: 'git push', description: 'push' } }
+  ] })
+  assert.deepEqual(out, [
+    { kind: 'approval', prompt_id: 'srq-a', command: 'C:\\Users\\ana\\Berichte', description: 'Ordnerzugriff (read_write)' },
+    { kind: 'approval', prompt_id: 'srq-n', command: 'api.example.com', description: 'Netzwerkzugriff (Example API)' },
+    { kind: 'approval', prompt_id: 'srq-c', command: 'git push', description: 'push' }
+  ])
+  // A description Hermes sent wins; a command, when there is one, is kept.
+  assert.deepEqual(approvalTarget({ kind: 'network', host: 'h', description: 'Websuche' }), { command: 'h', description: 'Websuche' })
+  assert.deepEqual(approvalTarget({ kind: 'access', path: '/srv', command: 'cat /srv/x' }), { command: 'cat /srv/x', description: undefined })
+})
+
+test('k14: a running run with an expired Rückfrage reads Frage abgelaufen, and the chip says so', () => {
+  const now = 1000 * 1000
+  const live = { expires_at: 2000 }
+  const expired = { state: 'running', prompts: [], claim: live, questions_expired: [{ question: 'Welche Datei?' }] }
+  assert.deepEqual(labelOf(expired, now), { text: EXPIRED_LABEL, waiting: true, stale: false })
+  assert.equal(EXPIRED_LABEL, 'Frage abgelaufen')
+  // An open prompt comes first; a finished run shows its result, not the label.
+  assert.equal(labelOf({ ...expired, prompts: [{ kind: 'clarify' }] }, now).text, 'Rückfrage')
+  assert.equal(labelOf({ ...expired, state: 'finished' }, now).text, 'fertig')
+  const { chipText } = plugin
+  assert.equal(chipText({ runs: [expired], note: null }, now), 'Verksted: Frage abgelaufen')
+})
+
+test('k17: the user resolves an unknown run from the page; no claim, no gateway call', async () => {
+  const env = setup({ run: storedRun({ state: 'unknown', folder_locked: true, session_id: 's-1', reason: 'admission_unknown' }) })
+  const w = worker(env)
+  await w.resolveUnknown({ run_id: env.api.state.run.run_id })
+  const posted = env.log.filter(([kind, action]) => kind === 'rest' && action === 'resolve')
+  assert.equal(posted.length, 1)
+  assert.deepEqual(posted[0][3], {})
+  assert.ok(!env.log.some(([kind]) => kind === 'rpc'))
+  assert.equal(w.getView().runs[0].folder_locked, false) // the list is read again
+  assert.equal(RESOLVE_LABEL, 'Als geklärt markieren')
+  assert.ok(source.includes('worker.resolveUnknown(run)') && source.includes("run.state === 'unknown' && run.folder_locked === true"))
+})
+
+test('k17: a refused resolve is shown to the user', async () => {
+  const env = setup({ run: storedRun({ state: 'running' }) })
+  const w = worker(env)
+  await w.resolveUnknown({ run_id: env.api.state.run.run_id })
+  const note = env.log.find(([kind]) => kind === 'notify')
+  assert.ok(note && /not unknown/.test(JSON.stringify(note)), JSON.stringify(env.log))
+})

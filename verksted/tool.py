@@ -55,6 +55,9 @@ STOPPING_LABEL = "wird gestoppt"
 # Outcomes of a turn Hermes stopped: "interrupted" (it had started), "cancelled" (still queued).
 STOPPED_OUTCOMES = ("interrupted", "cancelled")
 WAITING_LABELS = {"clarify": "Rückfrage", "approval": "Freigabe erforderlich"}
+EXPIRED_LABEL = "Frage abgelaufen"
+# States in which the child session's turn may ask the user (card k14: the hooks record it).
+_ASKING = ("submit_requested", "running")
 
 DESCRIPTION = (
     "Hand a bounded task to a separate, regular Hermes session that works in a workspace folder, "
@@ -63,7 +66,8 @@ DESCRIPTION = (
     "action=run needs folder (absolute path on this machine) and task (self-contained instructions); "
     "it returns a handle and waits up to wait_seconds (default 60, max 240) for the result. "
     "action=status reports a run's state at once; action=wait waits up to wait_seconds "
-    "(default 120, max 240) for it to finish or to need the user. A run keeps going when a call "
+    "(default 120, max 240) for it to finish or to need the user, and returns at once when the child "
+    "asks a question or needs an approval: tell the user right away. A run keeps going when a call "
     "returns; call wait again with the handle. action=send gives a finished run a follow-up task "
     "(handle, task) in the same child session; action=cancel asks to stop a run (handle). "
     "A finished run reports the child's summary and the output paths Verksted checked. "
@@ -146,7 +150,7 @@ def _dispatch(host: Any, args: Any, kwargs: dict[str, Any], known: dict[str, str
     store = host.store()
     if action == "run":
         return _run(host, store, caller, args, known)
-    run = _bound_run(store, caller, args.get("handle"))
+    run = _observed(store, _bound_run(store, caller, args.get("handle")))
     known["handle"] = run["run_id"]
     if action == "status":
         return _view(run, host.now(), store=store)
@@ -211,10 +215,7 @@ def _run(host: Any, store: Any, caller: dict[str, Any], args: dict[str, Any],
         run = store.create_run(record, max_active=MAX_ACTIVE_RUNS)
     except StoreError as exc:
         if exc.code == "folder_busy":
-            holder = exc.extra.get("run_id")
-            extra = {"handle": holder} if holder and _owns(store, caller, store.get_run(holder)) else {}
-            raise ToolRefused("folder_busy", "another Verksted run is still active in this folder; "
-                                             "wait for it or pick another folder", **extra) from exc
+            raise _folder_busy(store, caller, exc, "wait for it or pick another folder") from exc
         raise
     known["handle"] = run_id
     host.ring()
@@ -222,6 +223,20 @@ def _run(host: Any, store: Any, caller: dict[str, Any], args: dict[str, Any],
         run, why = _wait(host, store, run, seconds)
         return _view(run, host.now(), wait_end=why, store=store)
     return _view(run, host.now(), store=store)
+
+
+def _folder_busy(store: Any, caller: dict[str, Any], exc: StoreError, advice: str) -> ToolRefused:
+    """The refusal for a folder another run holds; its handle only for the same parent. A run of
+    unknown outcome holds the folder until the user resolves it in Hermes Desktop (card k17)."""
+    holder = exc.extra.get("run_id")
+    extra: dict[str, Any] = {"handle": holder} if holder and _owns(store, caller, store.get_run(holder)) else {}
+    if exc.extra.get("state") == "unknown":
+        return ToolRefused("folder_busy", "an earlier Verksted run in this folder ended with an unknown outcome, so "
+                                          "the folder stays locked: nothing is retried or started on top of it. The "
+                                          "user checks the child session in Hermes Desktop ('Session öffnen') and then "
+                                          "marks the run resolved on the Verksted page ('Als geklärt markieren').",
+                           state="unknown", **extra)
+    return ToolRefused("folder_busy", f"another Verksted run is still active in this folder; {advice}", **extra)
 
 
 def _task(args: dict[str, Any], action: str) -> str:
@@ -257,10 +272,7 @@ def _send(host: Any, store: Any, caller: dict[str, Any], run: dict[str, Any], ar
                                max_active=MAX_ACTIVE_RUNS)
     except StoreError as exc:
         if exc.code == "folder_busy":
-            holder = exc.extra.get("run_id")
-            extra = {"handle": holder} if holder and _owns(store, caller, store.get_run(holder)) else {}
-            raise ToolRefused("folder_busy", "another Verksted run is still active in this folder; "
-                                             "wait for it first", **extra) from exc
+            raise _folder_busy(store, caller, exc, "wait for it first") from exc
         raise ToolRefused(exc.code, str(exc), **{k: v for k, v in exc.extra.items() if k == "state"}) from exc
     host.ring()
     if seconds:
@@ -275,7 +287,7 @@ def _cancel(host: Any, store: Any, run: dict[str, Any], args: dict[str, Any]) ->
     when Hermes' terminal receipt says so (arch §5). Closing a tab is never a stop."""
     seconds = _wait_seconds(args, "cancel")
     answer = store.request_cancel(run["run_id"])
-    run, why = answer["run"], None
+    run, why = _observed(store, answer["run"]), None
     if answer["cancel"] == "requested":
         host.ring()
         if seconds:
@@ -328,22 +340,57 @@ def _wait_seconds(args: dict[str, Any], action: str) -> int:
     return int(max(0, min(MAX_WAIT_S, raw)))
 
 
+def _observed(store: Any, run: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """The run with the prompts Hermes' hooks recorded for its current turn (card k14)."""
+    if run is not None:
+        run = dict(run, observed=store.observed_prompts(run["run_id"], run.get("turn_no") or 1))
+    return run
+
+
 def _waiting_for(run: dict[str, Any]) -> list[dict[str, Any]]:
-    if run["state"] != "running":
+    """The child's open prompts: what the Desktop part last recorded while following the run, and
+    what the hooks recorded (also with no window following it), each prompt id once."""
+    if run["state"] not in _ASKING:
         return []
-    return list((run.get("state_detail") or {}).get("prompts") or [])
+    recorded = (run.get("state_detail") or {}).get("prompts") or [] if run["state"] == "running" else []
+    out = [dict(p) for p in recorded]
+    by_id = {p.get("prompt_id"): p for p in out}
+    for p in (run.get("observed") or {}).get("open") or []:
+        same = by_id.get(p["prompt_id"])
+        if same is None:
+            by_id[p["prompt_id"]] = p
+            out.append(p)
+        else:  # the Desktop part recorded the same prompt: its entry, with the hook's news
+            same.update(news=p.get("news"), hook_prompt_id=p.get("hook_prompt_id"))
+    return out
+
+
+def _expired(run: dict[str, Any]) -> list[dict[str, Any]]:
+    return list((run.get("observed") or {}).get("expired") or [])
 
 
 def _prompt_ids(run: dict[str, Any]) -> tuple[str, ...]:
     return tuple(sorted(p.get("prompt_id", "") for p in _waiting_for(run)))
 
 
+def _new_prompt(run: dict[str, Any]) -> bool:
+    """An open prompt the hooks recorded that the parent agent was not shown yet."""
+    return any(p.get("news") for p in _waiting_for(run))
+
+
+def _newly_expired(run: dict[str, Any]) -> bool:
+    """A Rückfrage of the running turn that expired since the parent agent was last shown it."""
+    return run["state"] in _ASKING and any(q.get("news") for q in _expired(run))
+
+
 def _wait(host: Any, store: Any, run: dict[str, Any], seconds: int) -> tuple[dict[str, Any], str]:
     """Wait until the run is final or newly waits for the user, at most ``seconds``.
 
-    A run that already waits for the user when the call starts does not end the wait at once;
-    it ends when its open prompts change. Returns ``(run, reason)`` with reason ``final``,
-    ``needs_user``, ``timeout``, ``interrupted`` or ``yielded`` (the user wrote into the parent
+    A prompt the hooks recorded (card k14) that the parent agent was not shown yet ends the wait at
+    once, also when it opened before the call; so does a Rückfrage that expired since it was shown.
+    Otherwise a run that already waits for the user when the call starts ends the wait when its open
+    prompts change. Returns ``(run, reason)`` with reason ``final``, ``needs_user``,
+    ``question_expired``, ``timeout``, ``interrupted`` or ``yielded`` (the user wrote into the parent
     session mid-turn and Hermes asked the tool to give the turn back).
     """
     start_prompts = _prompt_ids(run)
@@ -352,6 +399,10 @@ def _wait(host: Any, store: Any, run: dict[str, Any], seconds: int) -> tuple[dic
     while True:
         if run["state"] in FINAL_STATES:
             return run, "final"
+        if _new_prompt(run):
+            return run, "needs_user"
+        if _newly_expired(run):
+            return run, "question_expired"
         prompts = _prompt_ids(run)
         if prompts and prompts != start_prompts:
             return run, "needs_user"
@@ -364,7 +415,7 @@ def _wait(host: Any, store: Any, run: dict[str, Any], seconds: int) -> tuple[dic
             return run, "yielded"
         host.sleep(min(INTERRUPT_POLL_S, deadline - now))
         if host.monotonic() >= next_read:
-            run = store.get_run(run["run_id"]) or run
+            run = _observed(store, store.get_run(run["run_id"])) or run
             next_read = host.monotonic() + STORE_POLL_S
 
 
@@ -375,6 +426,7 @@ def _view(run: dict[str, Any], now: float, *, wait_end: Optional[str] = None,
     state = run["state"]
     prompts = _waiting_for(run)
     waiting = prompts[0]["kind"] if prompts else None
+    expired = _expired(run)
     claimed = (run.get("claim_expires_at") or 0) > now
     stale = state in _STARTING + ("running",) and not claimed
     resolved = run.get("resolved_config") or {}
@@ -383,7 +435,8 @@ def _view(run: dict[str, Any], now: float, *, wait_end: Optional[str] = None,
         "ok": True,
         "handle": run["run_id"],
         "state": state,
-        "label": WAITING_LABELS[waiting] if waiting else STOPPING_LABEL if stopping else LABELS[state],
+        "label": WAITING_LABELS[waiting] if waiting else STOPPING_LABEL if stopping
+        else EXPIRED_LABEL if expired and state in _ASKING else LABELS[state],
         "turn": run.get("turn_no") or 1,
         "folder": run["target_dir"],
         "profile": resolved.get("profile") or run["parent_profile"],  # the profile the child runs in
@@ -403,7 +456,9 @@ def _view(run: dict[str, Any], now: float, *, wait_end: Optional[str] = None,
     }
     if waiting:
         out["waiting_for"] = waiting
-        out["prompts"] = prompts
+        out["prompts"] = [{k: v for k, v in p.items() if k not in ("news", "hook_prompt_id")} for p in prompts]
+    if expired:
+        out["questions_expired"] = [{"question": q["question"]} for q in expired]
     if stopping:
         out["cancel_requested"] = True
     if state == "finished":
@@ -415,6 +470,8 @@ def _view(run: dict[str, Any], now: float, *, wait_end: Optional[str] = None,
         for key in ("missing", "extra", "enabled_toolsets", "field"):
             if key in detail:
                 out[key] = detail[key]
+    if state == "unknown":
+        out["folder_locked"] = run.get("resolved_at") is None  # card k17
     if wait_end is not None:
         out["wait_end"] = wait_end
         out["still_running"] = state in ACTIVE_STATES
@@ -423,6 +480,11 @@ def _view(run: dict[str, Any], now: float, *, wait_end: Optional[str] = None,
         poll = store.last_gui_poll()
         out["desktop_last_poll_s"] = int(max(0.0, now - poll["at"])) if poll else None
     out["hint"] = _hint(out, state, waiting, stale, wait_end)
+    if store is not None:
+        # What the parent is shown now is no longer news for wait (card k14).
+        shown = {q["hook_prompt_id"]: "open" for q in prompts if q.get("hook_prompt_id")}
+        shown.update({q["hook_prompt_id"]: "expired" for q in expired})
+        store.mark_prompts_reported(run["run_id"], shown)
     return out
 
 
@@ -465,9 +527,13 @@ def _hint(out: dict[str, Any], state: str, waiting: Optional[str], stale: bool,
         return ("The run was stopped before its task reached Hermes; nothing ran in this turn. Start a "
                 "new run, or send a follow-up task with this handle if the child session exists.")
     if state == "unknown":
-        return ("Verksted cannot tell whether the task ran (for example, the gateway restarted mid-turn). "
+        hint = ("Verksted cannot tell whether the task ran (for example, the gateway restarted mid-turn). "
                 "Nothing is retried. Ask the user to open the child session in Hermes Desktop "
                 "('Session öffnen') and there discard the lost prompt or send it again.")
+        if out.get("folder_locked"):
+            hint += (" Until the user then marks the run resolved on the Verksted page in Hermes Desktop "
+                     "('Als geklärt markieren'), the folder stays locked for new runs.")
+        return hint
     if out.get("cancel_requested"):
         return ("A stop was requested. It counts only when Hermes confirms it; until then the run may "
                 "still finish. Call wait with this handle.")
@@ -475,12 +541,18 @@ def _hint(out: dict[str, Any], state: str, waiting: Optional[str], stale: bool,
         return ("The user sent a new message; answer it first. The run keeps going; call wait or status "
                 "with the handle afterwards.")
     if waiting == "clarify":
-        return ("The child session asks the user a question (Rückfrage). Tell the user to answer it in "
-                "Hermes Desktop via 'Session öffnen'; then call wait with this handle.")
+        return ("The child session asks the user a question (Rückfrage) and waits only a short time (Hermes' "
+                "clarify timeout, 90 s by default) before it goes on without an answer. Tell the user now, "
+                "before anything else: open the child session in Hermes Desktop ('Session öffnen') and answer "
+                "there. Never answer it yourself. Then call wait with this handle.")
     if waiting == "approval":
-        return ("The child session needs the user's approval (Freigabe erforderlich). Tell the user to "
-                "decide in Hermes Desktop via 'Session öffnen'; an approval not given in time is denied. "
-                "Then call wait with this handle.")
+        return ("The child session needs the user's approval (Freigabe erforderlich). Tell the user now: decide "
+                "in Hermes Desktop via 'Session öffnen'; an approval not given in time is denied. Never decide "
+                "it yourself. Then call wait with this handle.")
+    if out.get("questions_expired") and state in _ASKING:
+        return ("A question of the child session expired unanswered (Frage abgelaufen); the child goes on "
+                "without the answer. Tell the user: to answer anyway, they write the answer as a message into "
+                "the child session (Hermes Desktop, 'Session öffnen'). Then call wait with this handle.")
     if state in _WAITING_FOR_GUI:
         return _waiting_hint(out)
     if stale:
@@ -535,9 +607,10 @@ def _finished_hint(out: dict[str, Any]) -> str:
         parts.append("It reported no usable result block: no summary and no checked files. Do not guess "
                      "files; its final answer is in result, the full history in the child session "
                      "('Session öffnen').")
-    if out.get("unanswered"):
-        parts.append("It asked the user a question that got no answer, so its result may rest on an "
-                     "assumption; tell the user (they can answer with a follow-up send or in the child session).")
+    if out.get("unanswered") or out.get("questions_expired"):
+        parts.append("It asked the user a question that got no answer (Frage abgelaufen), so its result may rest "
+                     "on an assumption; tell the user. They answer by writing into the child session ('Session "
+                     "öffnen'), or you pass their answer on with a follow-up send.")
     if out.get("blocked"):
         parts.append("A command it needed approval for did not run (denied or not approved in time); tell the user.")
     if out.get("result_truncated"):

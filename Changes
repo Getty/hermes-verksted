@@ -1,6 +1,14 @@
 Revision history for Verksted
 
 {{$NEXT}}
+  - verksted wait returns at once when a child session asks a Rückfrage or
+    needs an approval (observed through the Hermes hooks on_session_prompt
+    and on_session_prompt_settled, which only record). A Rückfrage that
+    timed out unanswered reads "Frage abgelaufen" in status and wait; the
+    user answers it by writing into the child session.
+  - A run of unknown outcome keeps its folder locked until the user marks it
+    resolved on the Verksted page. Access and network approvals show their
+    path or host in the Desktop run view.
   - Requires Hermes >= 0.23.6 (checked against v0.23.6, a6d60eda); the
     interrupt check uses tools.context.
   - status and wait on a run still waiting for the Desktop part say whether
@@ -24,7 +32,7 @@ Revision history for Verksted
   - Every task asks for a result block; listed outputs are checked against
     the workspace root (not_found, outside_workspace including symlink
     escapes, bad_path), only references are stored, and the Desktop run view
-    lists them. The store migrates in place to schema v2.
+    lists them. The store migrates in place to schema v3.
   - .verksted.yaml is resolved from the plugin settings workspaces,
     allowed_profiles and toolset_ceiling: the walk starts at the outermost
     registered workspace (without one, at every ancestor); missing values

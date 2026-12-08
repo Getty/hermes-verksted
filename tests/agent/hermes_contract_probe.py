@@ -125,4 +125,78 @@ if switched:
     out["switched_claim"] = {"ok": granted.get("ok"), "code": granted.get("code"),
                              "session_profile": (granted.get("run") or {}).get("session_profile"),
                              "own_toolset_tolerated": (granted.get("run") or {}).get("own_toolset_tolerated")}
+
+# k14: the child's prompts through Hermes' own code paths and the real hook dispatch (the plugin's
+# on_session_prompt / on_session_prompt_settled registered by the loader above).
+for name, data in (("session_created", {"session_id": "child-contract"}), ("toolsets_checked", {}),
+                   ("submit_requested", {}), ("running", {"admission_id": "adm-contract"})):
+    client.post(f"{base}/runs/{handle}/step", headers=token,
+                json={"owner": "contract-window", "generation": claim.get("generation"), "step": name,
+                      "data": {"identity": identity, **data}})
+import threading  # noqa: E402
+import time  # noqa: E402
+
+from gateway import session_server_requests  # noqa: E402
+from gateway.session_pending_controls import PendingControls  # noqa: E402
+from gateway.session_prompt_hooks import control_opened  # noqa: E402
+
+
+class Fanout:
+    def transports(self):
+        return [object()]  # a viewer is attached: _ask writes the frame and fires the hook
+
+    def write(self, frame):
+        return True
+
+
+class Events:
+    def __init__(self):
+        self.fanout = Fanout()
+        self.lock = threading.RLock()
+
+    def publish(self, *args, **kwargs):
+        return True
+
+
+events = Events()
+questions = [{"qid": "q1", "question": "Which file?"}]
+# The Desktop turn's batch clarify (gateway/session_clarify_batch.py), timed out after 0.5 s.
+out["clarify_result"] = session_server_requests.ask_viewer_result(
+    events, "child-contract", "clarify", {"questions": questions}, timeout=0.5, qids=["q1"])
+session_server_requests.ask_viewer_result(events, "stranger-session", "clarify", {"questions": questions},
+                                          timeout=0.25, qids=["q1"])
+# An approval as register_approval registers it (gateway/session_authority.py:1121-1126); it settles
+# when it leaves PendingControls.pending.
+controls = PendingControls(events)
+controls.register("child-contract", object(), 1, {"request_id": "ap-contract", "command": "rm -rf build",
+                                                  "description": "dangerous"}, timeout_s=300)
+control_opened(None, "child-contract", controls, "ap-contract")
+
+
+def prompt_rows():
+    db = sqlite3.connect(str(home / "plugin-data" / "verksted" / "data.db"))
+    try:
+        return [list(r) for r in db.execute(
+            "SELECT prompt_id, session_id, kind, method, settled_reason, detail FROM prompts ORDER BY opened_at")]
+    finally:
+        db.close()
+
+
+deadline = time.time() + 10  # the hooks run on Hermes' session-prompt-hooks worker thread
+while time.time() < deadline and len(prompt_rows()) < 2:
+    time.sleep(0.1)
+out["prompts_open"] = prompt_rows()
+del controls.pending["ap-contract"]
+deadline = time.time() + 10
+while time.time() < deadline and any(r[4] is None for r in prompt_rows()):
+    time.sleep(0.1)
+out["prompts_settled"] = prompt_rows()
+tokens = set_session_vars(session_key="agent:main:local:dm:parent", session_id="parent-sid", source="desktop",
+                          profile="", cwd=workspace)
+try:
+    out["expired_status"] = json.loads(model_tools.handle_function_call(
+        "verksted", {"action": "status", "handle": handle}, task_id="task-1", session_id="parent-sid",
+        tool_call_id="tc-3", user_task="contract"))
+finally:
+    clear_session_vars(tokens)
 result_file.write_text(json.dumps(out, default=str), encoding="utf-8")

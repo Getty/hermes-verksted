@@ -339,9 +339,10 @@ def test_a_schema_1_store_is_migrated_in_place(tmp_path, clock):
     assert all(r["turn_no"] == 1 and r["cancel_requested_at"] is None for r in runs.values())
     assert runs["vk-0001"]["result_ref"]["final_response"].startswith("Done.")
     conn = sqlite3.connect(path)
-    assert conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "2"
+    # Migrated through schema 2 to the current schema 3 (k14/k17) in one go.
+    assert conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "3"
     index_sql = conn.execute("SELECT sql FROM sqlite_master WHERE name='runs_one_active_per_folder'").fetchone()[0]
-    assert "send_waiting" in index_sql
+    assert "send_waiting" in index_sql and "resolved_at IS NULL" in index_sql
     assert conn.execute("SELECT COUNT(*) FROM turns").fetchone()[0] == 0
     conn.close()
     # The migrated store works: the running run keeps its claim fencing, the folder lock still holds.
@@ -552,7 +553,7 @@ def test_the_last_desktop_poll_is_one_meta_row_without_a_schema_change(store, cl
         meta = dict(conn.execute("SELECT key, value FROM meta").fetchall())
     finally:
         conn.close()
-    assert set(meta) == {"schema_version", "last_gui_poll"} and meta["schema_version"] == "2"
+    assert set(meta) == {"schema_version", "last_gui_poll"} and meta["schema_version"] == "3"
     # No run row and no claim changed: a poll is not a claim.
     assert store.list_runs() == []
 
@@ -566,3 +567,204 @@ def test_an_unreadable_poll_row_reads_as_no_poll(store, tmp_path):
     finally:
         conn.close()
     assert store.last_gui_poll() is None
+
+
+# -- schema 3: prompts seen by Hermes' hooks (card k14), unknown keeps its folder (card k17) -----
+
+def _running(store, n=1, folder="/work/a", sid="child-1"):
+    rid = _waiting(store, n, folder)
+    g = store.claim(rid, "w1", principal=PRINCIPAL, lease_s=600)["generation"]
+    store.record_step(rid, "w1", g, "create_requested", {"identity": IDENTITY}, principal=PRINCIPAL)
+    store.record_step(rid, "w1", g, "session_created", {"identity": IDENTITY, "session_id": sid}, principal=PRINCIPAL)
+    store.record_step(rid, "w1", g, "toolsets_checked", {"identity": IDENTITY}, principal=PRINCIPAL)
+    store.record_step(rid, "w1", g, "submit_requested", {"identity": IDENTITY}, principal=PRINCIPAL)
+    store.record_step(rid, "w1", g, "running", {"identity": IDENTITY, "admission_id": "adm"}, principal=PRINCIPAL)
+    return rid, g
+
+
+BATCH = {"session_id": "child-1", "questions": [{"qid": "q1", "question": "Which file?", "choices": ["a", "b"]},
+                                                {"qid": "q2", "question": "And the date?"}]}
+
+
+def test_a_prompt_is_recorded_only_for_the_child_of_a_running_run(store):
+    rid, _ = _running(store)
+    assert store.prompt_opened("someone-else", "srq-1", "clarify", 1, BATCH) is None  # not a Verksted child
+    assert store.prompt_opened("child-1", "srq-1", "clarify", 1, BATCH) == rid
+    seen = store.observed_prompts(rid, 1)
+    assert [(p["prompt_id"], p["question"], p["news"]) for p in seen["open"]] == [
+        ("srq-1#q1", "Which file?", True), ("srq-1#q2", "And the date?", True)]
+    assert seen["expired"] == []
+    assert store.prompt_opened("", "srq-2", "clarify", 1, BATCH) is None
+    assert store.prompt_opened("child-1", "", "clarify", 1, BATCH) is None
+
+
+def test_a_prompt_after_the_turn_ended_is_not_the_runs(store):
+    rid, g = _running(store)
+    store.record_step(rid, "w1", g, "finished", {"identity": IDENTITY, "outcome": "completed", "final_response": "x"},
+                      principal=PRINCIPAL)
+    # The user typed into the child session themselves: not Verksted's turn.
+    assert store.prompt_opened("child-1", "srq-9", "clarify", 2, BATCH) is None
+    assert store.observed_prompts(rid, 1) == {"open": [], "expired": []}
+
+
+def test_a_prompt_follows_the_childs_compaction_alias(store):
+    rid, _ = _running(store)
+    store.add_session_alias("child-1", "child-1-rotated")
+    assert store.prompt_opened("child-1-rotated", "ap-1", "approval", 3,
+                               {"command": "rm -rf build", "description": "dangerous", "timeout_s": 300}) == rid
+    [item] = store.observed_prompts(rid, 1)["open"]
+    assert item == {"kind": "approval", "prompt_id": "ap-1", "hook_prompt_id": "ap-1", "command": "rm -rf build",
+                    "description": "dangerous", "timeout_s": 300, "news": True}
+    assert store.prompt_settled("child-1-rotated", "ap-1", "settled") == rid
+    assert store.observed_prompts(rid, 1)["open"] == []
+
+
+def test_a_question_that_timed_out_is_expired_and_news_until_reported(store):
+    rid, _ = _running(store)
+    store.prompt_opened("child-1", "srq-1", "clarify", 1, BATCH)
+    store.mark_prompts_reported(rid, {"srq-1": "open"})
+    assert [p["news"] for p in store.observed_prompts(rid, 1)["open"]] == [False, False]
+    assert store.prompt_settled("child-1", "srq-1", "timeout") == rid
+    seen = store.observed_prompts(rid, 1)
+    assert seen["open"] == [] and [(q["question"], q["news"]) for q in seen["expired"]] == [
+        ("Which file?", True), ("And the date?", True)]
+    store.mark_prompts_reported(rid, {"srq-1": "expired"})
+    assert [q["news"] for q in store.observed_prompts(rid, 1)["expired"]] == [False, False]
+    assert store.prompt_settled("child-1", "srq-1", "timeout") is None  # settles once
+
+
+@pytest.mark.parametrize("reason", ["resolved", "interrupted", "settled"])
+def test_an_answered_or_interrupted_question_is_not_expired(store, reason):
+    rid, _ = _running(store)
+    store.prompt_opened("child-1", "srq-1", "clarify", 1, BATCH)
+    store.prompt_settled("child-1", "srq-1", reason)
+    assert store.observed_prompts(rid, 1) == {"open": [], "expired": []}
+
+
+def test_an_approval_past_its_timeout_no_longer_counts_as_open(store, clock):
+    """PendingControls settles approvals lazily; its timeout_s bounds how long one counts as open."""
+    rid, _ = _running(store)
+    store.prompt_opened("child-1", "ap-1", "approval", 1, {"command": "make", "timeout_s": 300})
+    clock.t += 300
+    assert len(store.observed_prompts(rid, 1)["open"]) == 1
+    clock.t += 11
+    assert store.observed_prompts(rid, 1) == {"open": [], "expired": []}  # gone, and never "expired"
+
+
+def test_other_inputs_are_named_by_their_method_only(store):
+    rid, _ = _running(store)
+    store.prompt_opened("child-1", "srq-s", "secret", 1, {"session_id": "child-1", "prompt": "API key for X"})
+    [item] = store.observed_prompts(rid, 1)["open"]
+    assert item["kind"] == "clarify" and item["question"] == "Eingabe angefordert (secret)"
+    assert "API key" not in str(store.observed_prompts(rid, 1))
+
+
+def test_a_follow_up_turn_starts_without_the_last_turns_prompts(store):
+    rid, g = _running(store)
+    store.prompt_opened("child-1", "srq-1", "clarify", 1, BATCH)
+    store.prompt_settled("child-1", "srq-1", "timeout")
+    store.record_step(rid, "w1", g, "finished", {"identity": IDENTITY, "outcome": "completed", "final_response": "x"},
+                      principal=PRINCIPAL)
+    assert len(store.observed_prompts(rid, 1)["expired"]) == 2
+    store.start_send(rid, task="more", prompt_text="more", max_active=8)
+    assert store.observed_prompts(rid, 2) == {"open": [], "expired": []}
+
+
+def test_access_and_network_approvals_show_their_folder_or_site():
+    from verksted.store import approval_target
+    assert approval_target({"kind": "access", "path": "C:\\Daten\\Bericht", "access": "read_write"}) == {
+        "command": "C:\\Daten\\Bericht", "description": "Ordnerzugriff (read_write)"}
+    assert approval_target({"kind": "network", "host": "api.example.com", "label": "Example API"}) == {
+        "command": "api.example.com", "description": "Netzwerkzugriff (Example API)"}
+    assert approval_target({"command": "rm -rf build", "description": "dangerous"}) == {
+        "command": "rm -rf build", "description": "dangerous"}
+
+
+def _unknown(store, n=1, folder="/work/a"):
+    rid, g = _running(store, n, folder, sid=f"child-{n}")
+    store.record_step(rid, "w1", g, "unknown", {"reason": "admission_unknown"})
+    return rid
+
+
+def test_an_unknown_run_keeps_its_folder_until_the_user_resolves_it(store, clock):
+    rid = _unknown(store)
+    with pytest.raises(StoreError) as err:
+        store.create_run(run_record(2), max_active=4)
+    assert err.value.code == "folder_busy" and err.value.extra == {"run_id": rid, "state": "unknown"}
+    assert store.claimable_runs() == []  # final all the same: nothing claims, starts or retries it
+    clock.t += 5
+    run = store.resolve_unknown(rid)
+    assert run["state"] == "unknown" and run["resolved_at"] == 1005.0
+    assert store.resolve_unknown(rid)["resolved_at"] == 1005.0  # once
+    assert store.create_run(run_record(2), max_active=4)["state"] == "waiting_for_gui"
+
+
+def test_the_unique_index_holds_the_folder_of_an_unresolved_unknown_run(store, tmp_path):
+    rid = _unknown(store)
+    conn = sqlite3.connect(tmp_path / "data.db")
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(runs)")]
+    copy = ", ".join({"run_id": "'vk-x'", "request_id": "'vk-x.create'", "submission_id": "'vk-x.submit.1'",
+                      "state": "'waiting_for_gui'"}.get(c, c) for c in cols)
+    with pytest.raises(sqlite3.IntegrityError, match="target_key"):
+        conn.execute(f"INSERT INTO runs ({', '.join(cols)}) SELECT {copy} FROM runs WHERE run_id=?", (rid,))
+    conn.close()
+
+
+def test_only_an_unknown_run_can_be_resolved(store):
+    rid, _ = _running(store)
+    with pytest.raises(StoreError) as err:
+        store.resolve_unknown(rid)
+    assert err.value.code == "not_unknown"
+    with pytest.raises(StoreError) as err:
+        store.resolve_unknown("vk-nope")
+    assert err.value.code == "not_found"
+
+
+def test_send_respects_the_folder_of_an_unresolved_unknown_run(store):
+    rid, g = _running(store, 1, "/work/a", sid="child-1")
+    store.record_step(rid, "w1", g, "finished", {"identity": IDENTITY, "outcome": "completed", "final_response": "x"},
+                      principal=PRINCIPAL)
+    # Another run in the same folder went unknown after this one finished.
+    other = _unknown(store, 2, "/work/a")
+    with pytest.raises(StoreError) as err:
+        store.start_send(rid, task="more", prompt_text="more", max_active=8)
+    assert err.value.code == "folder_busy" and err.value.extra["run_id"] == other
+
+
+def _v2_store(tmp_path, clock):
+    """A schema-2 file built by the committed schema-2 code (fixtures/make_store_v2.py)."""
+    path = tmp_path / "v2.db"
+    conn = sqlite3.connect(path)
+    conn.executescript((FIXTURES / "store_v2.sql").read_text())
+    conn.close()
+    return path, Store.at_path(path, clock=clock)
+
+
+def test_a_schema_2_store_is_migrated_and_its_unknown_runs_stay_let_go(tmp_path, clock):
+    path, store = _v2_store(tmp_path, clock)
+    runs = {r["run_id"]: r for r in store.list_runs()}
+    assert {k: r["state"] for k, r in runs.items()} == {
+        "vk-0001": "unknown", "vk-0002": "unknown", "vk-0003": "running", "vk-0004": "unknown"}
+    # Schema 2 had let their folders go (vk-0003 runs in one of them): they stay resolved.
+    assert all(runs[k]["resolved_at"] == runs[k]["updated_at"] for k in ("vk-0001", "vk-0002", "vk-0004"))
+    conn = sqlite3.connect(path)
+    assert conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "3"
+    assert conn.execute("SELECT COUNT(*) FROM prompts").fetchone()[0] == 0
+    conn.close()
+    assert store.create_run(run_record(9, folder="/work/alone"), max_active=8)["state"] == "waiting_for_gui"
+    with pytest.raises(StoreError) as err:
+        store.create_run(run_record(8, folder="/work/lost"), max_active=8)
+    assert err.value.extra == {"run_id": "vk-0003", "state": "running"}
+    assert store.prompt_opened("child-3", "srq-1", "clarify", 1, BATCH) == "vk-0003"
+
+
+def test_a_failed_migration_leaves_the_schema_2_store_untouched(tmp_path, clock, monkeypatch):
+    path, _ = _v2_store(tmp_path, clock)
+    import verksted.store as vstore
+    monkeypatch.setattr(vstore, "_MIGRATE_2_TO_3", vstore._MIGRATE_2_TO_3[:3] + ("THIS IS NOT SQL",))
+    with pytest.raises(sqlite3.OperationalError):
+        Store.at_path(path, clock=clock).list_runs()
+    conn = sqlite3.connect(path)
+    assert conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()[0] == "2"
+    assert "resolved_at" not in [r[1] for r in conn.execute("PRAGMA table_info(runs)")]
+    conn.close()

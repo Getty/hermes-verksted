@@ -419,3 +419,33 @@ def test_a_poll_the_store_cannot_record_still_lists(api, monkeypatch):
     monkeypatch.setattr(api.store, "record_gui_poll", locked)
     listed = api.get("/runs/claimable?owner=vk-win-1")
     assert listed["ok"] and [r["run_id"] for r in listed["runs"]] == [run_record()["run_id"]]
+
+
+def test_a_running_summary_names_the_questions_that_expired(api):
+    """k14: the hooks' record reaches the Desktop part's list, which shows "Frage abgelaufen"."""
+    rid = api.store.create_run(run_record(), max_active=4)["run_id"]
+    _to_running(api, rid, api.claim(rid)["generation"])
+    api.store.prompt_opened("s-1", "srq-1", "clarify", 1,
+                            {"questions": [{"qid": "q1", "question": "Which file?"}]})
+    assert {r["run_id"]: r for r in api.get("/runs")["runs"]}[rid]["questions_expired"] == []
+    api.store.prompt_settled("s-1", "srq-1", "timeout")
+    assert {r["run_id"]: r for r in api.get("/runs")["runs"]}[rid]["questions_expired"] == [{"question": "Which file?"}]
+
+
+def test_the_user_resolves_an_unknown_run_and_its_folder_is_free(api):
+    """k17: an unknown run keeps its folder until the Desktop part's resolve; nothing is retried."""
+    rid = api.store.create_run(run_record(), max_active=4)["run_id"]
+    gen = api.claim(rid)["generation"]
+    _to_running(api, rid, gen)
+    api.step(rid, gen, "unknown", {"reason": "admission_unknown"})
+    summary = {r["run_id"]: r for r in api.get("/runs")["runs"]}[rid]
+    assert summary["state"] == "unknown" and summary["folder_locked"] is True
+    assert rid not in [r["run_id"] for r in api.get("/runs/claimable")["runs"]]
+    with pytest.raises(api.module._vstore.StoreError) as err:
+        api.store.create_run(run_record(2), max_active=4)
+    assert err.value.code == "folder_busy" and err.value.extra["state"] == "unknown"
+    answer = api.post(f"/runs/{rid}/resolve", {}, "user-1")
+    assert answer["ok"] and answer["run"]["state"] == "unknown" and answer["run"]["folder_locked"] is False
+    assert api.store.create_run(run_record(2), max_active=4)["state"] == "waiting_for_gui"
+    assert api.post(f"/runs/{run_record(2)['run_id']}/resolve", {}, "user-1")["code"] == "not_unknown"
+    assert api.post("/runs/vk-nope/resolve", {}, "user-1")["code"] == "not_found"

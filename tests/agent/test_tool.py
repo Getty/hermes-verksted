@@ -583,3 +583,120 @@ def test_only_a_run_nothing_started_reports_the_desktop_poll(host, workspace):
     host.store_obj.record_gui_poll(owner="vk-win-1", subject=None)
     _make_child(host, handle, "local-child")
     assert "desktop_last_poll_s" not in call(host, {"action": "status", "handle": handle})
+
+
+# -- k14: a Rückfrage seen by Hermes' on_session_prompt hook ends the wait at once ---------------
+
+QUESTION = {"session_id": "local-child", "questions": [{"qid": "q1", "question": "Which file?"}]}
+
+
+def test_wait_returns_at_once_when_the_hook_records_a_question(host, workspace):
+    """No Desktop window records the prompt (state_detail stays empty): only the hook sees it."""
+    handle = run_now(host, workspace)["handle"]
+    _to_running(host, handle)
+
+    def ask(h):
+        if h.slept >= 5:
+            h.store_obj.prompt_opened("local-child", "srq-1", "clarify", 1, QUESTION)
+            h.on_sleep = None
+    host.on_sleep = ask
+    start = host.t
+    out = call(host, {"action": "wait", "handle": handle, "wait_seconds": 240})
+    assert out["wait_end"] == "needs_user" and host.t - start <= 7  # the next store read, not the budget
+    assert out["waiting_for"] == "clarify" and out["label"] == "Rückfrage"
+    assert out["prompts"] == [{"kind": "clarify", "prompt_id": "srq-1#q1", "question": "Which file?"}]
+    assert "90 s" in out["hint"] and "Session öffnen" in out["hint"] and "Never answer it yourself" in out["hint"]
+
+
+def test_a_question_asked_between_two_waits_ends_the_next_wait_at_once(host, workspace):
+    handle = run_now(host, workspace)["handle"]
+    _to_running(host, handle)
+    host.store_obj.prompt_opened("local-child", "srq-1", "clarify", 1, QUESTION)
+    start = host.t
+    out = call(host, {"action": "wait", "handle": handle, "wait_seconds": 240})
+    assert out["wait_end"] == "needs_user" and host.t == start
+    # Shown once: the next wait waits for a change, not in a loop on the same question.
+    out = call(host, {"action": "wait", "handle": handle, "wait_seconds": 30})
+    assert out["wait_end"] == "timeout" and out["label"] == "Rückfrage" and host.t - start >= 30
+
+
+def test_a_status_call_also_counts_as_shown(host, workspace):
+    handle = run_now(host, workspace)["handle"]
+    _to_running(host, handle)
+    host.store_obj.prompt_opened("local-child", "ap-1", "approval", 1, {"command": "make deploy", "timeout_s": 300})
+    assert call(host, {"action": "status", "handle": handle})["label"] == "Freigabe erforderlich"
+    start = host.t
+    assert call(host, {"action": "wait", "handle": handle, "wait_seconds": 20})["wait_end"] == "timeout"
+    assert host.t - start >= 20
+
+
+def test_the_desktop_and_the_hook_seeing_the_same_question_list_it_once(host, workspace):
+    handle = run_now(host, workspace)["handle"]
+    g = _to_running(host, handle)
+    host.store_obj.record_step(handle, "w1", g, "running", {
+        "identity": IDENTITY, "receipt_status": "started",
+        "prompts": [{"kind": "clarify", "prompt_id": "srq-1#q1", "question": "Which file?"}]}, principal=PRINCIPAL)
+    host.store_obj.prompt_opened("local-child", "srq-1", "clarify", 1, QUESTION)
+    out = call(host, {"action": "wait", "handle": handle, "wait_seconds": 60})
+    assert out["wait_end"] == "needs_user" and [p["prompt_id"] for p in out["prompts"]] == ["srq-1#q1"]
+
+
+def test_the_hook_ignores_sessions_that_are_not_verksted_children(host, workspace):
+    handle = run_now(host, workspace)["handle"]
+    _to_running(host, handle)
+    assert host.store_obj.prompt_opened("the-users-own-chat", "srq-x", "clarify", 1, QUESTION) is None
+    assert host.store_obj.prompt_settled("the-users-own-chat", "srq-x", "timeout") is None
+    start = host.t
+    out = call(host, {"action": "wait", "handle": handle, "wait_seconds": 15})
+    assert out["wait_end"] == "timeout" and host.t - start >= 15 and "waiting_for" not in out
+
+
+def test_an_expired_question_is_reported_as_frage_abgelaufen(host, workspace):
+    handle = run_now(host, workspace)["handle"]
+    _to_running(host, handle)
+    host.store_obj.prompt_opened("local-child", "srq-1", "clarify", 1, QUESTION)
+    assert call(host, {"action": "wait", "handle": handle, "wait_seconds": 240})["wait_end"] == "needs_user"
+
+    def expire(h):
+        if h.slept >= 90:
+            h.store_obj.prompt_settled("local-child", "srq-1", "timeout")
+            h.on_sleep = None
+    host.on_sleep = expire
+    start = host.t
+    out = call(host, {"action": "wait", "handle": handle, "wait_seconds": 240})
+    assert out["wait_end"] == "question_expired" and host.t - start <= 92
+    assert out["label"] == "Frage abgelaufen" and out["questions_expired"] == [{"question": "Which file?"}]
+    assert "write the answer as a message into the child session" in out["hint"]
+    assert "Session öffnen" in out["hint"] and "waiting_for" not in out
+    # Reported once; status keeps saying it.
+    assert call(host, {"action": "wait", "handle": handle, "wait_seconds": 10})["wait_end"] == "timeout"
+    assert call(host, {"action": "status", "handle": handle})["label"] == "Frage abgelaufen"
+
+
+def test_a_finished_run_names_the_question_that_expired(host, workspace):
+    handle = run_now(host, workspace)["handle"]
+    g = _to_running(host, handle)
+    host.store_obj.prompt_opened("local-child", "srq-1", "clarify", 1, QUESTION)
+    host.store_obj.prompt_settled("local-child", "srq-1", "timeout")
+    _finish(host, handle, g)
+    out = call(host, {"action": "status", "handle": handle})
+    assert out["label"] == "fertig" and out["questions_expired"] == [{"question": "Which file?"}]
+    assert "Frage abgelaufen" in out["hint"] and "writing into the child session" in out["hint"]
+
+
+# -- k17: unknown keeps the folder until the user resolves it in Hermes Desktop ------------------
+
+def test_an_unknown_run_keeps_its_folder_until_the_user_resolves_it(host, workspace, tmp_path):
+    handle = run_now(host, workspace)["handle"]
+    g = _to_running(host, handle)
+    host.store_obj.record_step(handle, "w1", g, "unknown", {"reason": "admission_unknown"})
+    out = call(host, {"action": "status", "handle": handle})
+    assert out["folder_locked"] is True and "Als geklärt markieren" in out["hint"] and "Nothing is retried" in out["hint"]
+    refused = run_now(host, workspace)["error"]
+    assert refused["code"] == "folder_busy" and refused["state"] == "unknown" and refused["handle"] == handle
+    assert "Als geklärt markieren" in refused["message"]
+    stranger = FakeHost(tmp_path / "data.db", session_id="other-parent", session_key="route-other")
+    assert "handle" not in run_now(stranger, workspace)["error"]  # another parent's run is not named
+    host.store_obj.resolve_unknown(handle)  # the user's click in the Desktop part
+    assert call(host, {"action": "status", "handle": handle})["folder_locked"] is False
+    assert run_now(host, workspace)["state"] == "waiting_for_gui"

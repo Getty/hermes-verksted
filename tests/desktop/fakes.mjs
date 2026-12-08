@@ -147,6 +147,11 @@ export function makeApi(run, { log = [], refuse = {}, mode, subject = null } = {
       return { ok: true, generation: state.generation, expires_at: 9e9, subject,
         mode: mode || (['waiting_for_gui', 'send_waiting'].includes(state.run.state) ? 'start' : 'reconcile'), run: structuredClone(state.run) }
     }
+    if (action === 'resolve') { // k17: the user's own "resolved" needs no claim
+      if (state.run.state !== 'unknown') return { ok: false, code: 'not_unknown', message: `the run is ${state.run.state}, not unknown` }
+      state.run.folder_locked = false
+      return { ok: true, run: structuredClone(state.run) }
+    }
     if (body.generation !== state.generation) return { ok: false, code: 'stale_generation' }
     if (action === 'renew') return { ok: true, generation: state.generation, expires_at: 9e9 }
     if (action === 'release') {

@@ -19,7 +19,11 @@ Interfaces read at Hermes ad2b705 and re-checked at v0.23.6 = a6d60eda (k12; doc
 - ``hermes_constants.PROFILE_ID_RE`` / ``get_default_hermes_root`` / ``named_profile_is_live``
   (:316-447): a profile's home, the way ``hermes_cli.profiles.get_profile_dir`` and
   ``profile_exists`` resolve it (:442-457; that module is not public);
-- ``hermes_constants.is_wsl`` / ``translate_cwd_for_wsl_backend`` (:1354, :1388; card k6).
+- ``hermes_constants.is_wsl`` / ``translate_cwd_for_wsl_backend`` (:1354, :1388; card k6);
+- hooks ``on_session_prompt`` / ``on_session_prompt_settled`` (card k14; hermes_cli/plugins.py:155-159,
+  gateway/session_prompt_hooks.py, Hermes 06296e269e): kwargs ``session_id``, ``kind``, ``prompt_id``,
+  ``execution_generation``, then ``params`` (force-redacted) or ``reason``; called off-thread, one at a
+  time, in the owning profile's scope, return value ignored.
 """
 
 from __future__ import annotations
@@ -113,6 +117,25 @@ class HermesHost:
 
     def now(self) -> float:
         return time.time()
+
+    def on_session_prompt(self, session_id: str = "", kind: str = "", prompt_id: str = "",
+                          execution_generation: Any = None, params: Any = None, **_: Any) -> None:
+        """A session of this profile opened a prompt a person answers. Recorded only when the session
+        is the child of a running Verksted run; observed, never answered (invariant 9)."""
+        try:
+            Store.for_active_profile().prompt_opened(session_id, prompt_id, kind, execution_generation, params)
+        except Exception:
+            logger.warning("verksted: could not record the prompt %s of session %s", prompt_id, session_id,
+                           exc_info=True)
+
+    def on_session_prompt_settled(self, session_id: str = "", kind: str = "", prompt_id: str = "",
+                                  reason: str = "", **_: Any) -> None:
+        """That prompt stopped being open; ``reason`` ``timeout`` = a Rückfrage expired unanswered."""
+        try:
+            Store.for_active_profile().prompt_settled(session_id, prompt_id, reason)
+        except Exception:
+            logger.warning("verksted: could not record the end of prompt %s of session %s", prompt_id, session_id,
+                           exc_info=True)
 
     def on_post_compaction(self, session_id: str = "", old_session_id: str = "", **_: Any) -> None:
         """A compaction rotated ``old_session_id`` to ``session_id``; keep parent binding and

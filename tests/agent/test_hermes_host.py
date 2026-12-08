@@ -78,3 +78,39 @@ def test_interrupt_follows_the_calling_thread():
     finally:
         set_interrupt(False)
     assert host.is_interrupted() is False
+
+
+def test_the_prompt_hooks_record_a_childs_question_in_the_active_profiles_store():
+    """k14: on_session_prompt / on_session_prompt_settled with the kwargs
+    gateway/session_prompt_hooks.py passes (a6d60eda), against the throwaway home's real store."""
+    host = HermesHost(Ctx())
+    store = host.store()
+    rid = "vk-0007"
+    store.create_run(run_record(7, "/work/host-hook"), max_active=8)
+    identity = {"connection_id": "local", "route_profile": "default", "target_profile": "default",
+                "profile_id": "/homes/default", "instance_id": "i"}
+    g = store.claim(rid, "w", principal=None, lease_s=60)["generation"]
+    for step, data in (("create_requested", {}), ("session_created", {"session_id": "child-hook"}),
+                       ("toolsets_checked", {}), ("submit_requested", {}), ("running", {"admission_id": "a"})):
+        store.record_step(rid, "w", g, step, {"identity": identity, **data})
+    params = {"session_id": "child-hook", "questions": [{"qid": "q1", "question": "Which file?"}]}
+    host.on_session_prompt(session_id="stranger", kind="clarify", prompt_id="srq-0", execution_generation=None,
+                           params=params)
+    host.on_session_prompt(session_id="child-hook", kind="clarify", prompt_id="srq-1", execution_generation=None,
+                           params=params)
+    assert [p["question"] for p in store.observed_prompts(rid, 1)["open"]] == ["Which file?"]
+    host.on_session_prompt_settled(session_id="child-hook", kind="clarify", prompt_id="srq-1",
+                                   execution_generation=None, reason="timeout")
+    assert [q["question"] for q in store.observed_prompts(rid, 1)["expired"]] == ["Which file?"]
+
+
+def test_the_prompt_hooks_never_raise_into_hermes(monkeypatch, caplog):
+    from verksted import hermes_host
+
+    def broken(**_):
+        raise OSError("disk gone")
+    monkeypatch.setattr(hermes_host.Store, "for_active_profile", broken)
+    host = HermesHost(Ctx())
+    host.on_session_prompt(session_id="a", kind="clarify", prompt_id="p", params={})
+    host.on_session_prompt_settled(session_id="a", kind="clarify", prompt_id="p", reason="timeout")
+    assert "could not record the prompt" in caplog.text and "could not record the end of prompt" in caplog.text

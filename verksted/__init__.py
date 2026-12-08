@@ -22,6 +22,10 @@ def register(ctx) -> None:
     )
     # A compaction can rotate a child's session id; the recursion guard follows the rotation.
     ctx.register_hook("post_compaction", host.on_post_compaction)
+    # A child's Rückfrage or Freigabe, seen on the agent side also with no window following the run
+    # (card k14): ``verksted wait`` returns at once, and a question that expired is reported.
+    ctx.register_hook("on_session_prompt", host.on_session_prompt)
+    ctx.register_hook("on_session_prompt_settled", host.on_session_prompt_settled)
     _register_skill(ctx)
 
 

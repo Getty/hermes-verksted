@@ -12,6 +12,11 @@ beyond the earlier turns of a run that ``send`` continued (table ``turns``).
 
 Schema 2 (cards k8, k10) adds the stop request, the turn counter with its archive and the states
 ``send_waiting`` and ``cancelled``; a schema-1 store is migrated in place, in one transaction.
+Schema 3 (cards k14, k17) adds the table ``prompts`` — the Rückfragen and Freigaben Hermes' own
+``on_session_prompt`` hooks observed in a run's child session — and ``runs.resolved_at``: a run in
+``unknown`` keeps its folder until the user marks it resolved in the Desktop part. Schema 1 and 2
+stores are migrated in place, in one transaction; the ``unknown`` runs a schema-2 store already
+let go of their folder stay let go (they are marked resolved by the migration).
 The ``meta`` table also holds the last Desktop poll (card k9), so the tool can tell "no Desktop part
 polls this profile" from "a window polled n seconds ago".
 """
@@ -24,7 +29,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 PLUGIN_NAME = "verksted"
 # The ``meta`` row of the last Desktop poll; ``meta`` is key/value, so it needs no schema change.
 GUI_POLL_KEY = "last_gui_poll"
@@ -43,6 +48,9 @@ ACTIVE_STATES = (
 # "cancelled": stopped before the turn's prompt was submitted, so Hermes never saw the task.
 FINAL_STATES = ("finished", "refused", "unknown", "cancelled")
 STATES = ACTIVE_STATES + FINAL_STATES
+# Card k17 (arch invariant 2, no blind retry): a run whose outcome is unknown is final — nothing
+# claims, starts or retries it — but it keeps its folder until the user resolves it in the Desktop
+# part (``resolve_unknown``), so no new run starts on top of a turn that may still have run.
 
 # Steps the Desktop part may record, by current state. "refused" means Hermes or Verksted's own check
 # refused the start definitively; "unknown" means the outcome is unclear and nothing is retried.
@@ -73,6 +81,38 @@ PATH_LIMIT = 1024
 NOTES_LIMIT = 8
 
 _ACTIVE_SQL = ", ".join(f"'{s}'" for s in ACTIVE_STATES)
+_HOLDS_FOLDER_SQL = f"(state IN ({_ACTIVE_SQL}) OR (state='unknown' AND resolved_at IS NULL))"
+
+# Card k14: the person prompts of a child session (Hermes' on_session_prompt, observer only). The
+# run is found by the child's session id; the hook's ``kind`` is kept as ``method``, the shown kind is
+# ``clarify`` or ``approval``. ``reported`` is what the parent agent was last shown of the prompt
+# (``open`` or ``expired``), so ``wait`` returns once for each piece of news.
+PROMPT_STATES_SQL = "('submit_requested', 'running')"
+PROMPTS_KEPT = 16          # settled prompts kept per run (the current turn's)
+QUESTIONS_LIMIT = 8
+# A Rückfrage the clarify timeout ended unanswered. ``timeout`` is the reason
+# gateway/session_server_requests.py:_ask settles a timed-out request with (a6d60eda :199-216).
+EXPIRED_REASONS = ("timeout",)
+# An approval prompt carries its ``timeout_s``; past it plus this grace it no longer counts as open,
+# even if Hermes' settled call has not come (PendingControls settles approvals lazily).
+PROMPT_GRACE_S = 10.0
+_PROMPTS = """CREATE TABLE IF NOT EXISTS prompts (
+    run_id TEXT NOT NULL,
+    turn INTEGER NOT NULL,
+    prompt_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    method TEXT NOT NULL,
+    execution_generation INTEGER,
+    detail TEXT NOT NULL DEFAULT '{}',
+    opened_at REAL NOT NULL,
+    open_until REAL,
+    settled_at REAL,
+    settled_reason TEXT,
+    reported TEXT,
+    PRIMARY KEY (run_id, prompt_id)
+)"""
+_FOLDER_INDEX = f"CREATE UNIQUE INDEX IF NOT EXISTS runs_one_active_per_folder ON runs(target_key) WHERE {_HOLDS_FOLDER_SQL}"
 
 # Earlier turns of a run, archived when ``send`` stores the next one; the current turn lives on
 # ``runs``, so the claim, start and tracking code reads one row.
@@ -134,10 +174,10 @@ CREATE TABLE IF NOT EXISTS runs (
     result_ref TEXT,
     finished_at REAL,
     cancel_requested_at REAL,
-    turn_no INTEGER NOT NULL DEFAULT 1
+    turn_no INTEGER NOT NULL DEFAULT 1,
+    resolved_at REAL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS runs_one_active_per_folder
-    ON runs(target_key) WHERE state IN ({_ACTIVE_SQL});
+{_FOLDER_INDEX};
 CREATE INDEX IF NOT EXISTS runs_session ON runs(session_id);
 CREATE INDEX IF NOT EXISTS runs_parent ON runs(parent_session_id);
 CREATE INDEX IF NOT EXISTS runs_updated ON runs(updated_at);
@@ -145,17 +185,26 @@ CREATE TABLE IF NOT EXISTS session_aliases (
     alias TEXT PRIMARY KEY,
     session_id TEXT NOT NULL
 );
-{_TURNS}
+{_TURNS};
+{_PROMPTS}
 """
 
-# Schema 1 -> 2, in the same transaction as the version bump. The partial index names the active
-# states, so it is rebuilt for "send_waiting".
+# Schema 1 -> 2 and 2 -> 3, in the same transaction as the version bump. The partial index names
+# the states that hold a folder, so each step rebuilds it; the last one leaves the schema-3 index.
 _MIGRATE_1_TO_2 = (
     "ALTER TABLE runs ADD COLUMN cancel_requested_at REAL",
     "ALTER TABLE runs ADD COLUMN turn_no INTEGER NOT NULL DEFAULT 1",
     _TURNS,
     "DROP INDEX IF EXISTS runs_one_active_per_folder",
-    f"CREATE UNIQUE INDEX runs_one_active_per_folder ON runs(target_key) WHERE state IN ({_ACTIVE_SQL})",
+)
+_MIGRATE_2_TO_3 = (
+    "ALTER TABLE runs ADD COLUMN resolved_at REAL",
+    # A schema-2 store let every unknown run's folder go, and a later run may hold it now: those
+    # runs stay let go (resolved when the store was migrated), so the new index cannot collide.
+    "UPDATE runs SET resolved_at=updated_at WHERE state='unknown'",
+    _PROMPTS,
+    "DROP INDEX IF EXISTS runs_one_active_per_folder",
+    _FOLDER_INDEX,
 )
 
 _JSON_COLUMNS = ("resolved_config", "expected_toolsets", "create_params", "state_detail",
@@ -249,8 +298,8 @@ class Store:
                 for statement in _SCHEMA.split(";"):
                     if statement.strip():
                         conn.execute(statement)
-            else:  # found == 1: the only older schema
-                for statement in _MIGRATE_1_TO_2:
+            else:  # found == 1 or 2
+                for statement in (_MIGRATE_1_TO_2 if found == 1 else ()) + _MIGRATE_2_TO_3:
                     conn.execute(statement)
             conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)",
                          (str(SCHEMA_VERSION),))
@@ -308,12 +357,7 @@ class Store:
             raise ValueError(f"create_run: missing {missing}")
 
         def op(conn: sqlite3.Connection, now: float) -> dict[str, Any]:
-            busy = conn.execute(
-                f"SELECT run_id FROM runs WHERE target_key=? AND state IN ({_ACTIVE_SQL})",
-                (run["target_key"],)).fetchone()
-            if busy:
-                raise StoreError("folder_busy", "another Verksted run is active in this folder",
-                                 run_id=busy[0])
+            _check_folder(conn, run["target_key"])
             active = conn.execute(f"SELECT COUNT(*) FROM runs WHERE state IN ({_ACTIVE_SQL})").fetchone()[0]
             if active >= max_active:
                 raise StoreError("too_many_runs",
@@ -535,11 +579,7 @@ class Store:
             if row["state"] not in SENDABLE_STATES or not row["session_id"]:
                 raise StoreError("not_sendable", f"a {row['state']} run without a child session cannot be "
                                                  "continued; start a new run", state=row["state"])
-            busy = conn.execute(
-                f"SELECT run_id FROM runs WHERE target_key=? AND state IN ({_ACTIVE_SQL})",
-                (row["target_key"],)).fetchone()
-            if busy:
-                raise StoreError("folder_busy", "another Verksted run is active in this folder", run_id=busy[0])
+            _check_folder(conn, row["target_key"])
             active = conn.execute(f"SELECT COUNT(*) FROM runs WHERE state IN ({_ACTIVE_SQL})").fetchone()[0]
             if active >= max_active:
                 raise StoreError("too_many_runs",
@@ -562,6 +602,112 @@ class Store:
                 (turn, f"{run_id}.submit.{turn}", task, prompt_text, now, now, run_id))
             return self._row(conn.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone())
         return self._write(op)
+
+    def resolve_unknown(self, run_id: str) -> dict[str, Any]:
+        """The user marks a run of unknown outcome resolved in the Desktop part (card k17): it lets
+        its folder go. Nothing is retried and the state stays ``unknown``; a second call changes
+        nothing. Refuses ``not_found`` and ``not_unknown``."""
+        def op(conn: sqlite3.Connection, now: float) -> dict[str, Any]:
+            row = conn.execute("SELECT state, resolved_at FROM runs WHERE run_id=?", (run_id,)).fetchone()
+            if row is None:
+                raise StoreError("not_found", "no such run")
+            if row["state"] != "unknown":
+                raise StoreError("not_unknown", f"the run is {row['state']}, not unknown", state=row["state"])
+            if row["resolved_at"] is None:
+                conn.execute("UPDATE runs SET resolved_at=?, updated_at=? WHERE run_id=?", (now, now, run_id))
+            return self._row(conn.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone())
+        return self._write(op)
+
+    # -- prompts of the child session (card k14) -----------------------------------------------
+
+    def prompt_opened(self, session_id: str, prompt_id: str, method: str,
+                      execution_generation: Any = None, params: Any = None) -> Optional[str]:
+        """Record a person prompt Hermes opened in ``session_id`` (``on_session_prompt``) for the
+        run whose child that session is, while its turn is submitted or running. Returns the
+        run id, or None for any other session (not a Verksted child, or its run is not running)."""
+        if not isinstance(session_id, str) or not session_id or not isinstance(prompt_id, str) or not prompt_id:
+            return None
+        method = method if isinstance(method, str) and method else "clarify"
+        kind = "approval" if method == "approval" else "clarify"
+        detail = _prompt_detail(method, params if isinstance(params, dict) else {})
+        generation = execution_generation if isinstance(execution_generation, int) \
+            and not isinstance(execution_generation, bool) else None
+
+        def op(conn: sqlite3.Connection, now: float) -> Optional[str]:
+            row = self._child_run(conn, session_id)
+            if row is None:
+                return None
+            timeout = detail.get("timeout_s")
+            open_until = now + float(timeout) + PROMPT_GRACE_S if isinstance(timeout, (int, float)) else None
+            conn.execute("DELETE FROM prompts WHERE run_id=? AND turn<>?", (row["run_id"], row["turn_no"]))
+            conn.execute(
+                "INSERT OR IGNORE INTO prompts (run_id, turn, prompt_id, session_id, kind, method, "
+                "execution_generation, detail, opened_at, open_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (row["run_id"], row["turn_no"], prompt_id[:PATH_LIMIT], session_id, kind, method[:64], generation,
+                 _dumps(detail), now, open_until))
+            return row["run_id"]
+        return self._write(op)
+
+    def prompt_settled(self, session_id: str, prompt_id: str, reason: Any = None) -> Optional[str]:
+        """Record that a prompt stopped being open (``on_session_prompt_settled``) with Hermes'
+        reason: ``timeout`` (a Rückfrage expired unanswered), ``resolved``, ``interrupted``,
+        ``settled``. Returns the run id, or None when no recorded prompt matches."""
+        if not isinstance(session_id, str) or not session_id or not isinstance(prompt_id, str) or not prompt_id:
+            return None
+        reason = reason[:64] if isinstance(reason, str) and reason else "settled"
+
+        def op(conn: sqlite3.Connection, now: float) -> Optional[str]:
+            sid = self._resolve(conn, session_id)
+            row = conn.execute(
+                "SELECT p.run_id FROM prompts p JOIN runs r ON r.run_id=p.run_id "
+                "WHERE p.prompt_id=? AND p.settled_at IS NULL AND (r.session_id=? OR r.session_id=?)",
+                (prompt_id[:PATH_LIMIT], sid, session_id)).fetchone()
+            if row is None:
+                return None
+            conn.execute("UPDATE prompts SET settled_at=?, settled_reason=? WHERE run_id=? AND prompt_id=?",
+                         (now, reason, row[0], prompt_id[:PATH_LIMIT]))
+            conn.execute(
+                "DELETE FROM prompts WHERE rowid IN (SELECT rowid FROM prompts WHERE run_id=? AND settled_at IS NOT "
+                "NULL ORDER BY settled_at DESC, opened_at DESC LIMIT -1 OFFSET ?)", (row[0], PROMPTS_KEPT))
+            return row[0]
+        return self._write(op)
+
+    def observed_prompts(self, run_id: str, turn: int) -> dict[str, list[dict[str, Any]]]:
+        """The prompts the hooks recorded for the run's turn ``turn``: ``open`` ones (one entry per
+        question, in the shape the Desktop part records, ``prompts`` of ``running``) and ``expired``
+        Rückfragen (each question the clarify timeout ended unanswered). Each entry carries
+        ``news``: the parent agent was not shown it in this form yet."""
+        def op(conn: sqlite3.Connection, now: float) -> dict[str, list[dict[str, Any]]]:
+            out: dict[str, list[dict[str, Any]]] = {"open": [], "expired": []}
+            for r in conn.execute("SELECT * FROM prompts WHERE run_id=? AND turn=? ORDER BY opened_at",
+                                  (run_id, int(turn))).fetchall():
+                detail = json.loads(r["detail"] or "{}")
+                if r["settled_at"] is None and (r["open_until"] is None or r["open_until"] > now):
+                    news = r["reported"] is None
+                    out["open"].extend({**item, "news": news} for item in _prompt_items(r, detail))
+                elif r["kind"] == "clarify" and r["settled_reason"] in EXPIRED_REASONS:
+                    news = r["reported"] != "expired"
+                    out["expired"].extend({"prompt_id": item["prompt_id"], "hook_prompt_id": r["prompt_id"],
+                                           "question": item.get("question") or "", "news": news}
+                                          for item in _prompt_items(r, detail))
+            return out
+        return self._read(op)
+
+    def mark_prompts_reported(self, run_id: str, shown: dict[str, str]) -> None:
+        """Note what the parent agent was shown: ``{hook prompt id: "open" | "expired"}``."""
+        if not shown:
+            return
+
+        def op(conn: sqlite3.Connection, now: float) -> None:
+            for prompt_id, what in shown.items():
+                conn.execute("UPDATE prompts SET reported=? WHERE run_id=? AND prompt_id=?", (what, run_id, prompt_id))
+        self._write(op)
+
+    def _child_run(self, conn: sqlite3.Connection, session_id: str) -> Optional[sqlite3.Row]:
+        sid = self._resolve(conn, session_id)
+        return conn.execute(
+            f"SELECT run_id, turn_no FROM runs WHERE (session_id=? OR session_id=?) AND state IN {PROMPT_STATES_SQL} "
+            "ORDER BY updated_at DESC LIMIT 1", (sid, session_id)).fetchone()
 
     def turns(self, run_id: str) -> list[dict[str, Any]]:
         """The run's earlier turns, oldest first (the current one is the run row itself)."""
@@ -656,6 +802,76 @@ class Store:
             return self._row(conn.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone())
 
         return self._write(op)
+
+
+def _check_folder(conn: sqlite3.Connection, target_key: str) -> None:
+    """Refuse ``folder_busy`` when a run holds the folder: an active one, or one of unknown outcome
+    the user has not resolved yet (card k17). ``state`` names which."""
+    busy = conn.execute(f"SELECT run_id, state FROM runs WHERE target_key=? AND {_HOLDS_FOLDER_SQL}",
+                        (target_key,)).fetchone()
+    if busy:
+        raise StoreError("folder_busy", "another Verksted run holds this folder", run_id=busy[0], state=busy[1])
+
+
+def _prompt_detail(method: str, params: dict[str, Any]) -> dict[str, Any]:
+    """What the status shows of a hook's prompt ``params`` (already redacted by Hermes): the
+    questions of a Rückfrage, command and description of a Freigabe (or the folder or site of an
+    ``access``/``network`` one), the method only for any other input — its params can carry what
+    the user types."""
+    out: dict[str, Any] = {}
+    if method == "clarify":
+        questions = params.get("questions")
+        if isinstance(questions, list):
+            out["questions"] = [{"qid": _clip(q.get("qid"), 64)[0], "question": _clip(q.get("question"), 500)[0]}
+                                for q in questions[:QUESTIONS_LIMIT] if isinstance(q, dict)]
+        elif isinstance(params.get("question"), str):  # a PendingControls clarify: one question
+            out["question"] = _clip(params["question"], 500)[0]
+    elif method == "approval":
+        target = approval_target(params)
+        for key in ("command", "description"):
+            if target.get(key):
+                out[key] = _clip(target[key], 500)[0]
+    else:
+        out["question"] = f"Eingabe angefordert ({_clip(method, 64)[0]})"
+    timeout = params.get("timeout_s")
+    if isinstance(timeout, (int, float)) and not isinstance(timeout, bool) and timeout > 0:
+        out["timeout_s"] = timeout
+    return out
+
+
+def approval_target(params: dict[str, Any]) -> dict[str, Any]:
+    """``command`` and ``description`` of an approval prompt. A sandbox's folder (``access``) or site
+    (``network``) request carries no command (tui_gateway/contracts/server_requests.py:176-233 at
+    a6d60eda): its path or host stands in for it (card k17, C4)."""
+    command = params.get("command") if isinstance(params.get("command"), str) else ""
+    description = params.get("description") if isinstance(params.get("description"), str) else ""
+    kind = params.get("kind")
+    if kind == "access" and not command.strip() and isinstance(params.get("path"), str):
+        command = params["path"]
+        access = params.get("access") if params.get("access") in ("read", "read_write") else None
+        description = description or ("Ordnerzugriff" + (f" ({access})" if access else ""))
+    elif kind == "network" and not command.strip() and isinstance(params.get("host"), str):
+        command = params["host"]
+        label = params.get("label") if isinstance(params.get("label"), str) else ""
+        description = description or ("Netzwerkzugriff" + (f" ({label})" if label else ""))
+    return {"command": command, "description": description}
+
+
+def _prompt_items(row: sqlite3.Row, detail: dict[str, Any]) -> list[dict[str, Any]]:
+    """One shown prompt per question (``<id>#<qid>``, as the Desktop part names a batch's questions),
+    else one for the prompt."""
+    base: dict[str, Any] = {"kind": row["kind"], "hook_prompt_id": row["prompt_id"]}
+    if isinstance(detail.get("timeout_s"), (int, float)):
+        base["timeout_s"] = detail["timeout_s"]
+    questions = detail.get("questions")
+    if isinstance(questions, list) and questions:
+        return [{**base, "prompt_id": f"{row['prompt_id']}#{q.get('qid') or i}", "question": q.get("question") or ""}
+                for i, q in enumerate(questions)]
+    item = {**base, "prompt_id": row["prompt_id"]}
+    for key in ("question", "command", "description"):
+        if detail.get(key):
+            item[key] = detail[key]
+    return [item]
 
 
 def _result_ref(row: dict[str, Any], data: dict[str, Any], now: float) -> dict[str, Any]:

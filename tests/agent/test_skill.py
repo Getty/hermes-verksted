@@ -152,6 +152,14 @@ def _result_views() -> list[dict]:
         {**base, "state": "running", "claim_expires_at": 1e12, "cancel_requested_at": 1.0},
         {**base, "state": "waiting_for_gui"},
         {**base, "state": "send_waiting", "turn_no": 2},
+        # k14: a prompt the hooks recorded, and a Rückfrage that expired while the run goes on.
+        {**base, "state": "running", "claim_expires_at": 1e12,
+         "observed": {"open": [{"kind": "approval", "prompt_id": "a", "hook_prompt_id": "a", "news": True}]}},
+        {**base, "state": "running", "claim_expires_at": 1e12,
+         "observed": {"expired": [{"prompt_id": "c#q", "hook_prompt_id": "c", "question": "q", "news": True}]}},
+        {**base, "state": "finished", "outcome": "completed", "result_ref": checked,
+         "observed": {"expired": [{"prompt_id": "c#q", "hook_prompt_id": "c", "question": "q", "news": False}]}},
+        {**base, "state": "unknown", "state_detail": detail, "resolved_at": None},  # k17: keeps the folder
     ]
     return [tool._view(run, 1.0, wait_end=end, store=_NeverPolled()) for run in runs for end in (None, "timeout")]
 
@@ -161,6 +169,9 @@ class _NeverPolled:
 
     def last_gui_poll(self):
         return None
+
+    def mark_prompts_reported(self, run_id, shown):
+        pass
 
 
 def _cancel_verdicts() -> set[str]:
@@ -184,13 +195,15 @@ def test_field_references_exist_in_the_tool_result():
     a value the tool can return."""
     _, body = _skill_parts()
     views = _result_views()
-    keys = {k for v in views for k in v} | {"error.code", "error.message", "error.handle", "cancel"}
+    keys = {k for v in views for k in v} | {"error.code", "error.message", "error.handle", "error.state", "cancel"}
     args = set(tool.SCHEMA["parameters"]["properties"])
     bridge_args = {"queries", "limit", "names", "calls"}  # tools/tool_search.py bridge_tool_schemas
     values = {
         "state": set(store.STATES),
         "waiting_for": set(tool.WAITING_LABELS),
-        "label": set(tool.LABELS.values()) | set(tool.WAITING_LABELS.values()) | {tool.STOPPING_LABEL},
+        "label": set(tool.LABELS.values()) | set(tool.WAITING_LABELS.values()) | {tool.STOPPING_LABEL,
+                                                                                  tool.EXPIRED_LABEL},
+        "error.state": {"unknown"},
         "wait_end": set(re.findall(r'return run, "(\w+)"', Path(tool.__file__).read_text(encoding="utf-8"))),
         "error.code": _error_codes(),
         "action": set(tool.ACTIONS),
@@ -216,6 +229,20 @@ def test_every_tool_state_and_waiting_kind_is_handled():
         assert f'`waiting_for: "{kind}"`' in body and f'`label: "{label}"`' in body
     assert "`stale: true`" in body and "`ok: false`" in body
     assert "`cancel_requested: true`" in body and f'`label: "{tool.STOPPING_LABEL}"`' in body
+    # k14: wait returns at once on a new prompt or an expired question; k17: unknown keeps the folder.
+    for end in ("needs_user", "question_expired"):
+        assert f'`wait_end: "{end}"`' in body, end
+    assert f'`label: "{tool.EXPIRED_LABEL}"`' in body and "`questions_expired`" in body
+    assert "`folder_locked: true`" in body and '`error.state: "unknown"`' in body
+    assert any(v.get("folder_locked") is True for v in _result_views())
+    assert any(v.get("label") == tool.EXPIRED_LABEL for v in _result_views())
+
+
+def test_the_skill_names_the_resolve_button_as_the_desktop_part_labels_it():
+    button = "Als geklärt markieren"
+    assert f"RESOLVE_LABEL = '{button}'" in (PACKAGE / "desktop" / "plugin.js").read_text(encoding="utf-8")
+    assert f"**{button}**" in SKILL.read_text(encoding="utf-8")
+    assert f"'{button}'" in Path(tool.__file__).read_text(encoding="utf-8")
 
 
 def test_every_cancel_verdict_and_result_block_is_handled():

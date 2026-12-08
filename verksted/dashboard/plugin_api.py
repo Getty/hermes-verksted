@@ -121,7 +121,7 @@ def _session_profile(run: dict[str, Any]) -> tuple[str, bool]:
     return profile, profile != run["parent_profile"]
 
 
-def _summary(run: dict[str, Any], now: float) -> dict[str, Any]:
+def _summary(run: dict[str, Any], now: float, store: Any = None) -> dict[str, Any]:
     detail = run.get("state_detail") or {}
     resolved = run.get("resolved_config") or {}
     session_profile, switched = _session_profile(run)
@@ -159,9 +159,16 @@ def _summary(run: dict[str, Any], now: float) -> dict[str, Any]:
     if run["state"] == "running":
         out["receipt_status"] = detail.get("receipt_status")
         out["prompts"] = detail.get("prompts") or []
+    if run["state"] in ("submit_requested", "running") and store is not None:
+        # Rückfragen of this turn the clarify timeout ended unanswered, seen by the hooks (card k14).
+        expired = store.observed_prompts(run["run_id"], run.get("turn_no") or 1)["expired"]
+        out["questions_expired"] = [{"question": q["question"]} for q in expired]
     if run["state"] in ("refused", "unknown", "cancelled"):
         out["reason"] = detail.get("reason")
         out["detail"] = detail.get("detail")
+    if run["state"] == "unknown":
+        # Card k17: the run keeps its folder until the user resolves it here (POST .../resolve).
+        out["folder_locked"] = run.get("resolved_at") is None
     if run["state"] == "finished":
         result = _vstore.result_view(run.get("result_ref"))
         out["result_preview"] = (result.get("summary") or result.get("final_response") or "")[:500]
@@ -194,7 +201,7 @@ def _call(fn, *args: Any, **kwargs: Any):
 def _list(claimable_only: bool, store: Any = None) -> dict[str, Any]:
     store, now = store or _store(), _now()
     runs = store.claimable_runs(limit=20) if claimable_only else store.list_runs(limit=50)
-    return {"ok": True, "profile_home": _profile_home(), "runs": [_summary(r, now) for r in runs]}
+    return {"ok": True, "profile_home": _profile_home(), "runs": [_summary(r, now, store) for r in runs]}
 
 
 def _poll(owner: Any, principal: dict[str, Any]) -> dict[str, Any]:
@@ -266,6 +273,13 @@ def _step(run_id: str, body: dict[str, Any], principal: dict[str, Any]) -> dict[
     return {"ok": True, "run": _summary(run, _now())}
 
 
+def _resolve(run_id: str) -> dict[str, Any]:
+    """The user marks a run of unknown outcome resolved (card k17): its folder is free again.
+    Only the user's own action in the Desktop part calls this; no claim, nothing is retried."""
+    store = _store()
+    return {"ok": True, "run": _summary(store.resolve_unknown(run_id), _now(), store)}
+
+
 async def _answer(fn, *args: Any) -> dict[str, Any]:
     try:
         return await _call(fn, *args)
@@ -296,6 +310,11 @@ async def renew(run_id: str, request: Request) -> dict[str, Any]:
 @router.post("/runs/{run_id}/release")
 async def release(run_id: str, request: Request) -> dict[str, Any]:
     return await _answer(_release, run_id, await _body(request))
+
+
+@router.post("/runs/{run_id}/resolve")
+async def resolve(run_id: str) -> dict[str, Any]:
+    return await _answer(_resolve, run_id)
 
 
 @router.post("/runs/{run_id}/step")

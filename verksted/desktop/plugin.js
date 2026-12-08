@@ -58,6 +58,10 @@ export const RESULT_BLOCK_LABELS = Object.freeze({
   missing: 'kein Ergebnisblock', unparsable: 'Ergebnisblock unlesbar'
 })
 export const WAITING_LABELS = Object.freeze({ clarify: 'Rückfrage', approval: 'Freigabe erforderlich' })
+// A Rückfrage of the running turn the clarify timeout ended unanswered (card k14; the agent part's hooks see it).
+export const EXPIRED_LABEL = 'Frage abgelaufen'
+// Card k17: a run of unknown outcome keeps its folder until the user resolves it here.
+export const RESOLVE_LABEL = 'Als geklärt markieren'
 // The SDK host members this part calls that an older Hermes Desktop lacks (ad2b705: openSession
 // came 2026-08-12, profileRoutes and requestProfile 2026-08-14, retainProfile 2026-08-24). Without
 // them this window claims nothing and says so, rather than failing mid-start with a TypeError.
@@ -153,6 +157,23 @@ export function sameIdentity(stored, current) {
   return IDENTITY_KEYS.every(key => ((stored && stored[key]) || null) === ((current && current[key]) || null))
 }
 
+/** Command and description an approval shows. A sandbox's folder (`access`) or site (`network`)
+ *  request carries no command (tui_gateway/contracts/server_requests.py:176-233 at v0.23.6): its path
+ *  or host stands in for it (card k17, C4). */
+export function approvalTarget(params) {
+  const p = params && typeof params === 'object' ? params : {}
+  const out = { command: p.command, description: p.description }
+  const noCommand = !(typeof p.command === 'string' && p.command.trim())
+  if (p.kind === 'access' && noCommand && typeof p.path === 'string') {
+    out.command = p.path
+    out.description = p.description || `Ordnerzugriff${p.access === 'read' || p.access === 'read_write' ? ` (${p.access})` : ''}`
+  } else if (p.kind === 'network' && noCommand && typeof p.host === 'string') {
+    out.command = p.host
+    out.description = p.description || `Netzwerkzugriff${typeof p.label === 'string' && p.label ? ` (${p.label})` : ''}`
+  }
+  return out
+}
+
 /** What a child session waits on the user for, from one `session.resume` snapshot. The canonical
  *  client sends `clarify_batch: true` with every `prompt.submit` (apps/desktop/src/api/client.ts), so a
  *  Rückfrage arrives as a `clarify` server request in `open_requests`, not in `prompts[]`; approvals
@@ -182,7 +203,7 @@ export function pendingPrompts(snapshot) {
       }
       if (!questions.length) out.push({ kind: 'clarify', prompt_id: req.id })
     } else if (req.method === 'approval') {
-      out.push({ kind: 'approval', prompt_id: req.id, command: params.command, description: params.description })
+      out.push({ kind: 'approval', prompt_id: req.id, ...approvalTarget(params) })
     } else {
       out.push({ kind: 'clarify', prompt_id: req.id, question: `Eingabe angefordert (${req.method})` })
     }
@@ -903,6 +924,15 @@ export function createWorker({ host, rest, owner, log = () => {}, sleep, now = (
     }
   }
 
+  /** The user's own "resolved" for a run of unknown outcome (card k17): its folder is free again. */
+  async function resolveUnknown(run) {
+    const answer = await api(`/runs/${enc(run.run_id)}/resolve`, {})
+    if (!answer || answer.ok !== true) {
+      host.notify && host.notify({ kind: 'error', message: `Verksted: ${(answer && (answer.message || answer.code)) || 'keine Antwort'}` })
+    }
+    await refreshView()
+  }
+
   async function openSession(run) {
     const ident = (run && run.identity) || {}
     if (missingHostMembers(host).length) {
@@ -926,6 +956,7 @@ export function createWorker({ host, rest, owner, log = () => {}, sleep, now = (
     onGatewayEvent,
     noteGatewayState,
     openSession,
+    resolveUnknown,
     held: () => new Map(held),
     getView: () => view,
     subscribe: fn => {
@@ -949,7 +980,8 @@ const h = React.createElement
 
 export function labelOf(run, now) {
   const prompts = run.state === 'running' && Array.isArray(run.prompts) ? run.prompts : []
-  const waiting = prompts.length ? WAITING_LABELS[prompts[0].kind] : null
+  const expired = !FINAL.includes(run.state) && Array.isArray(run.questions_expired) && run.questions_expired.length
+  const waiting = prompts.length ? WAITING_LABELS[prompts[0].kind] : expired ? EXPIRED_LABEL : null
   const stale = STARTED.includes(run.state) && !(run.claim && run.claim.expires_at * 1000 > now)
   const stopping = run.cancel_requested === true && !FINAL.includes(run.state)
   return { text: waiting || (stopping ? STOPPING_LABEL : null) || LABELS[run.state] || run.state, waiting: !!waiting, stale }
@@ -1038,6 +1070,14 @@ function RunRow({ run, worker, now }) {
       key: 'open', type: 'button', className: 'self-start rounded border px-2 py-0.5',
       onClick: () => worker.openSession(run).catch(err => console.warn('verksted: open session failed', err))
     }, 'Session öffnen'))
+  }
+  if (run.state === 'unknown' && run.folder_locked === true) {
+    children.push(h('div', { key: 'locked', className: 'text-(--ui-text-warning)' },
+      'Ausgang unklar: in der Session prüfen, dann als geklärt markieren. Bis dahin startet in diesem Ordner kein neuer Auftrag.'))
+    children.push(h('button', {
+      key: 'resolve', type: 'button', className: 'self-start rounded border px-2 py-0.5',
+      onClick: () => worker.resolveUnknown(run).catch(err => console.warn('verksted: resolve failed', err))
+    }, RESOLVE_LABEL))
   }
   return h('div', { className: 'flex flex-col gap-1 border-b py-2 text-sm' }, ...children)
 }

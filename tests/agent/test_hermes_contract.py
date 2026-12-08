@@ -104,3 +104,16 @@ def test_real_hermes_loads_registers_and_invokes_the_plugin(hermes_ready, throwa
     assert out["switched_parent_route"]["code"] == "profile_mismatch", out["switched_parent_route"]
     assert out["switched_claim"] == {"ok": True, "code": None, "session_profile": "research",
                                      "own_toolset_tolerated": False}
+
+    # k14: Hermes' own prompt paths fire the plugin's hooks; only the Verksted child is recorded.
+    assert out["clarify_result"] == {"answers": {}, "outcome": "timed_out"}, out["clarify_result"]
+    opened = {r[0]: r for r in out["prompts_open"]}
+    assert len(opened) == 2 and {r[1] for r in opened.values()} == {"child-contract"}, out["prompts_open"]
+    [srq] = [k for k in opened if k.startswith("srq-")]
+    assert opened[srq][2:4] == ["clarify", "clarify"] and "Which file?" in opened[srq][5]
+    assert opened["ap-contract"][2:4] == ["approval", "approval"] and "rm -rf build" in opened["ap-contract"][5]
+    settled = {r[0]: r[4] for r in out["prompts_settled"]}
+    assert settled == {srq: "timeout", "ap-contract": "settled"}, out["prompts_settled"]
+    expired = out["expired_status"]
+    assert expired["ok"] and expired["label"] == "Frage abgelaufen", expired
+    assert expired["questions_expired"] == [{"question": "Which file?"}], expired

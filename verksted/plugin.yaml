@@ -8,6 +8,8 @@ provides_tools:
   - verksted
 provides_hooks:
   - post_compaction
+  - on_session_prompt
+  - on_session_prompt_settled
 # Settings of the calling profile (plugins.entries.verksted.settings), read at every run and
 # frozen into it. Hermes Desktop shows them under Settings → Plugins → Verksted.
 config_schema:

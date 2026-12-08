@@ -1,0 +1,16 @@
+---
+class: standard
+created: 2026-12-08T09:01:03Z
+id: 19
+priority: medium
+status: backlog
+tags:
+- store
+- e2e
+- windows
+title: 'Store: ''database is locked'' after the 5 s busy timeout under load (e2e test_10
+  flake)'
+updated: 2026-12-08T09:01:03Z
+---
+
+Seen 2026-12-08 in the review e2e run (47/48, 13:29, load ~5 with a second Hermes research run on the box): test_10 got the tool error store_unavailable "the Verksted store cannot be used right now: database is locked" after 5.09 s (agent.tool_executor WARNING), so the parent saw no state. The same test passed 3/3 alone and the run before was 48/48. The store is WAL (plugin_db via hermes_cli.sqlite_util.open_db) with busy_timeout 5000; some writer held the lock for over 5 s on a fresh home (schema creation, hook writes from on_session_prompt, Desktop steps/polls). Find the long writer; on Windows (antivirus, slower FS) this may hit more often. The tool answers store_unavailable cleanly, so nothing is corrupted, but the parent loses that call. Not related to k18 (a read query).

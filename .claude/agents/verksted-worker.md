@@ -5,6 +5,7 @@ model: inherit
 skills:
   - verksted-core
   - hermes-plugin-engineering
+  - hermes-agent-docs
   - kanban-issues-karr-ticket
 ---
 

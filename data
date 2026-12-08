@@ -1,0 +1,28 @@
+---
+claimed_at: 2026-12-08T07:01:10Z
+claimed_by: verksted-worker-toolsets
+class: standard
+completed: 2026-12-08T08:17:38Z
+created: 2026-12-08T06:33:41Z
+id: 16
+priority: high
+started: 2026-12-08T06:34:12Z
+status: done
+tags:
+- step-1
+- toolsets
+- interfaces
+title: 'Toolset check re-run at v0.23.6 (strict explicit lists): k2/C4/C19, toolset-check.md,
+  design §3'
+updated: 2026-12-08T08:17:38Z
+---
+
+Brief 2026-12-08 B4 (b). Hermes 410176be97 (gateway/session_policy.py:670-748) makes an explicit toolsets pick strict. Re-run the checks of docs/toolset-check.md §2/§8 (k2, C4, C19; D1/M2/M3) against the pinned v0.23.6, rewrite toolset-check.md to the measured results, simplify the check where it is now redundant, propose the §3 wording for docs/architecture.md, and give the new test_5 claim (tests/e2e) to the test-writer.
+
+2026-12-08 06:42 Re-run at v0.23.6 (a6d60eda), in-process harness = real gateway.session_controls.AuthorityConnection dispatch, throwaway homes under .dev/k16 (plugins verksted, probe, claude_code_sessions stand-in; MCP fakemcp enabled, offmcp disabled; plugins.enabled in config.yaml). Measured: explicit lists are exact for plugin toolsets and MCP servers - [file]->[file], [file,web]->[file,web], []->[] (tools.show total 0), [no_mcp]->[], [file,verksted]->[file,verksted] (naming grants it), [file,fakemcp]/[file,mcp-fakemcp]->[fakemcp,file]; same for source gui and tool. Still added to explicit lists: context_engine (non-default context.engine, any non-empty list incl. [no_mcp], NOT []) and x_search (xAI creds, lists naming no configurable/plugin toolset: [] and [no_mcp]). Default case unchanged: all plugin toolsets (verksted, claude_code_sessions) + MCP + gui surface. Drift: after a config change + resume from a fresh connection, explicit lists with or without no_mcp stay unchanged; the default case grows (lateplug, latemcp). So the check stays as a guard (context_engine, x_search, default case).
+
+2026-12-08 06:48 Done (uncommitted, worker tree): docs/toolset-check.md rewritten to the v0.23.6 measurements (verdict, §1-§3 tables, §6/§7 as implemented incl. k3 audit + k8 P1, §8 D1/M2/M3/D4 re-assessed, duplicate §10 fixed: §10 decisions, §11 marked superseded by k8 P1, §12 Windows points); docs/hermes-interfaces.md W3 row + session.create row updated. verksted/config.py start_toolsets: [] is now sent as [] (not [no_mcp]; [no_mcp] gets context_engine under a non-default engine, measured), non-empty lists keep no_mcp (M3). tests/agent/test_config.py claim changed accordingly; mutation (back to [no_mcp]) -> red: assert (['no_mcp'], []) == ([], []). make test: 287 agent + 89 desktop passed. PENDING (not my files, held by the k14/k17 worker): plugin.js toolsets_exceeded detail text (the 'Save the profile's Tools config once' advice is obsolete at v0.23.6) - exact diff in the worker report. For the test-writer: new test_5 claim ([file] + enabled e2eprobe -> finished, effective [file]). For the maintainer: arch §3 wording proposal in the report. Stays in-progress until the plugin.js part lands.
+
+2026-12-08 07:01 Done (uncommitted). Re-measured against v0.23.6 (a6d60eda) in throwaway homes under .dev/ (25 probe cases, in-process session.create via the gateway authority, plugins.enabled in config.yaml, homes deleted): explicit lists are strict (plugin toolsets and MCP only when named); [] stays [] (0 tools, no MCP merge); remaining fold-ins: context_engine under a non-default context.engine (every non-empty list), x_search with xAI credentials ([] / [no_mcp]); default case gets all plugin + MCP + gui toolsets and is re-derived on refresh, lists do not grow. Changes: config.start_toolsets sends [] as [] (no_mcp only on non-empty lists) + test; desktop/plugin.js toolsets_exceeded hint names the real fold-ins; docs/toolset-check.md rewritten (duplicate section 10 fixed, section 11 marked superseded by k8 P1, decisions D1/M2/M3/D4); docs/hermes-interfaces.md W3 row; verksted-core invariant 7. Proposed architecture section 3 wording is in the worker report (not edited). make test: 289 pytest + 95 node passed. Not exercised on Windows.
+
+2026-12-08 08:17 Committed aff6a6b (toolsets at v0.23.6), architecture section 3 in 0fa5a8c

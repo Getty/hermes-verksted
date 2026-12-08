@@ -15,6 +15,9 @@ Revision history for Verksted
     resolved on the Verksted page. The Desktop run view shows path or host
     for access and network approvals, which Hermes v0.23.6 defines but does
     not send yet.
+  - The Verksted page lists every run of unknown outcome that still holds its
+    folder, however many runs came after it, so the user can always mark it
+    resolved.
   - Requires Hermes >= 0.23.6 (checked against v0.23.6, a6d60eda); the
     interrupt check uses tools.context.
   - status and wait on a run still waiting for the Desktop part say whether

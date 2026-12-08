@@ -383,10 +383,13 @@ class Store:
             conn.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone()))
 
     def list_runs(self, *, limit: int = 50) -> list[dict[str, Any]]:
-        """Most recently updated runs first."""
+        """The ``limit`` most recently updated runs, plus every unknown run still holding its folder
+        (card k18: its resolve button is on this list), most recently updated first."""
         return self._read(lambda conn, now: [
             self._row(r) for r in conn.execute(
-                "SELECT * FROM runs ORDER BY updated_at DESC LIMIT ?", (int(limit),)).fetchall()])
+                "SELECT * FROM runs WHERE run_id IN (SELECT run_id FROM runs ORDER BY updated_at DESC LIMIT ?) "
+                "OR (state='unknown' AND resolved_at IS NULL) ORDER BY updated_at DESC",
+                (int(limit),)).fetchall()])
 
     def claimable_runs(self, *, limit: int = 20) -> list[dict[str, Any]]:
         """Active runs nobody holds a live claim on, oldest first."""

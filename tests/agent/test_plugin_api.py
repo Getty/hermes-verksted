@@ -449,3 +449,35 @@ def test_the_user_resolves_an_unknown_run_and_its_folder_is_free(api):
     assert api.store.create_run(run_record(2), max_active=4)["state"] == "waiting_for_gui"
     assert api.post(f"/runs/{run_record(2)['run_id']}/resolve", {}, "user-1")["code"] == "not_unknown"
     assert api.post("/runs/vk-nope/resolve", {}, "user-1")["code"] == "not_found"
+
+
+def test_the_run_list_keeps_every_unresolved_unknown_run_beyond_the_last_50(api):
+    """k18: the resolve button lives on the run list, so an unresolved unknown run stays on it
+    however many runs came after; a resolved one ages out like any other, and none shows twice."""
+    def unknown(n):
+        rid = api.store.create_run(run_record(n, f"/work/u{n}"), max_active=4)["run_id"]
+        gen = api.claim(rid)["generation"]
+        api.step(rid, gen, "create_requested", {"identity": IDENTITY})
+        api.step(rid, gen, "unknown", {"reason": "admission_unknown"})
+        api.clock.t += 1
+        return rid
+
+    stale = unknown(1)
+    settled = unknown(2)
+    assert api.post(f"/runs/{settled}/resolve", {}, "user-1")["ok"]
+    api.clock.t += 1
+    newer = []
+    for n in range(3, 54):  # 51 newer runs, each ending refused
+        rid = api.store.create_run(run_record(n, f"/work/n{n}"), max_active=4)["run_id"]
+        api.step(rid, api.claim(rid)["generation"], "refused", {"reason": "legacy_route"})
+        api.clock.t += 1
+        newer.append(rid)
+
+    listed = [r["run_id"] for r in api.get("/runs")["runs"]]
+    assert stale in listed  # red without k18: the list stopped at the last 50
+    assert listed == newer[::-1][:50] + [stale]  # most recently updated first, as before
+    assert settled not in listed
+
+    fresh = unknown(54)  # an unresolved unknown run among the last 50 shows once
+    listed = [r["run_id"] for r in api.get("/runs")["runs"]]
+    assert listed == [fresh] + newer[::-1][:49] + [stale]

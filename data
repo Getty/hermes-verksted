@@ -1,0 +1,24 @@
+---
+claimed_at: 2026-12-08T09:20:01Z
+claimed_by: verksted-worker
+class: standard
+completed: 2026-12-08T09:20:01Z
+created: 2026-12-08T08:40:26Z
+id: 18
+priority: high
+started: 2026-12-08T08:40:33Z
+status: done
+tags:
+- k17
+- review-fix
+title: 'GET /runs: always include unresolved unknown runs, not only the last 50'
+updated: 2026-12-08T09:20:06Z
+---
+
+Review before the push (2026-12-08), item 4. The unknown lock (k17) keeps a folder busy until the user clicks "Als geklärt markieren" on the Verksted page. GET /runs lists only store.list_runs(limit=50) (verksted/dashboard/plugin_api.py:203); an unresolved unknown run older than the last 50 runs drops off the page, and the folder stays locked with no button to clear it. Fix: the list always carries every unknown run with resolved_at NULL, in addition to the last 50, without duplicates. With a regression test that fails without the fix.
+
+2026-12-08 08:43 Also found (not in scope, not changed): active runs (e.g. waiting_for_gui with no Desktop window) older than the last 50 drop off GET /runs as well. Unlike unknown they need no button on the page: the tool's cancel ends them and /runs/claimable still carries them, so no folder is stuck. Using the store's _HOLDS_FOLDER_SQL in list_runs would keep them on the page too, if wanted.
+
+2026-12-08 08:43 Done: Store.list_runs (verksted/store.py) now returns the last `limit` runs plus every run with state='unknown' AND resolved_at IS NULL, in one query (WHERE run_id IN (last-N subquery) OR unresolved-unknown, ORDER BY updated_at DESC): no duplicates, same order as before, no schema change. GET /runs and the Desktop list need no change (plugin.js renders /runs in the order given; the resolve button keys on state=unknown + folder_locked). Regression test tests/agent/test_plugin_api.py::test_the_run_list_keeps_every_unresolved_unknown_run_beyond_the_last_50: an unresolved unknown run + a resolved one, then 51 newer refused runs -> the unresolved one is listed last, the resolved one is not; a fresh unknown run within the last 50 shows once. Without the fix it fails on 'assert stale in listed' (vk-0001 missing). make test: pytest 290 passed, node 95 passed, 0 skipped. e2e not run (main agent runs it). Not exercised on Windows.
+
+Committed a7bb783 (verksted/store.py, tests/agent/test_plugin_api.py, Changes). make test: 290 pytest + 95 node green.

@@ -1,0 +1,29 @@
+---
+claimed_at: 2026-12-08T06:28:53Z
+claimed_by: verksted-worker
+class: standard
+completed: 2026-12-08T06:28:53Z
+created: 2026-12-08T05:13:49Z
+id: 12
+priority: high
+started: 2026-12-08T05:40:23Z
+status: done
+tags:
+- interfaces
+title: Re-pin Hermes to v0.23.6 (a6d60eda), the maintainer's Windows build
+updated: 2026-12-08T06:28:53Z
+---
+
+Maintainer, 2026-12-08: the Windows Desktop runs Hermes Agent v0.23.6 (build 2026.9.24, stable, commit a6d60eda2aa6), up to date per CLI. Tag v0.23.6 -> a6d60eda2aa6d0bf59189a79647ca8e35600a141 (checked at the hub). Native backend or WSL is not stated yet. This answers the build question of #1; re-check docs/hermes-interfaces.md and the Makefile HERMES_REF against it. Hub: agent-developer k32 (hccs pins the same).
+
+2026-12-08 Orchestrator: tag v0.23.6 fetched into .dev/hermes-agent (a6d60eda = v0.22.6-414 ad2b705 + 16022 first-parent commits, 14718 files changed). Re-pin dispatched to verksted-worker; checkout and venv are reused in place (disk 97 % full).
+
+2026-12-08 05:41 Started: re-pin Makefile HERMES_REF to a6d60eda (v0.23.6), make dev-env in place, make test, interface matrix re-check in docs/hermes-interfaces.md, old-pin references.
+
+2026-12-08 05:50 Progress: Makefile HERMES_REF -> a6d60eda; make dev-env green (browser-harness 0.1.13 / Pillow 13 override unchanged at v0.23.6, workaround kept; venv reused in place). Break 1 (plugin): tools.interrupt moved to tools.context (Hermes 9c5fe135c6, first tag v0.23.6); importable as the old name only through hermes_agent/compat finder that hermes_bootstrap installs. hermes_host.py now imports tools.context; requires_hermes raised to >=0.23.6 (no fallback import). Break 2 (test claim, for verksted-test-writer): test_hermes_contract forged session_id - v0.23.6 refuses undeclared args of a closed plugin schema before the handler runs (tools/arg_validation.py:67-97, via tools/registry.py:1023): result {error: 'session_id: not a parameter of verksted. The tool was NOT invoked...'}, not Verksted bad_args; invariant 5 still holds. Rest of the contract test green at v0.23.6 (checked with a scratch copy). Probe import tools.threat_patterns -> approval.threat_patterns (moved). make test: 257 passed, 1 failed (that claim); node 89/89. make doctor OK.
+
+2026-12-08 06:02 Done (worker side). Re-pinned to Hermes v0.23.6 = a6d60eda. Makefile HERMES_REF; dev-env reused .dev/hermes-agent + .dev/venv in place, browser-harness/Pillow workaround still needed (pyproject.toml:147/:187/:671-697); .dev/home/config.yaml regenerated (_config_version 56). Plugin fix: hermes_host.py imports tools.context (tools/interrupt.py deleted in 9c5fe135c6, first tag v0.23.6; old name only via compat finder) -> requires_hermes '>=0.23.6' (no fallback import; a 0.22.x floor is a maintainer option). Probe import tools.threat_patterns -> approval.threat_patterns; PINNED constants in test_hermes_contract.py, test_skill.py, tests/e2e/vk_e2e/backend.py. Contract test's forged session_id claim was fixed by verksted-test-writer (Hermes now refuses undeclared args, tools/arg_validation.py:67-97). docs/hermes-interfaces.md new §0: distance, W1-W11 (tools.context move, strict explicit toolsets 410176be97, clarify 90 s 177dbc1bcb, register_rpc/emit_to_session plugin-rpc-v1, on_session_prompt/on_session_open hooks, conversation_id kwarg, remote canonical dial, registry move, throttling, dashboard secret scope), full row matrix with v0.23.6 file:line. toolset-check.md §2/§8 marked for re-run. Pin mentions updated in CLAUDE.md, README, rules, architecture header (factual only), windows-*.md, plugin.js/hermes_host.py/__init__.py/config.py comments. Verified: make dev-env OK; make test 258 pytest + 89 node, 0 failed, 0 skipped; make doctor OK. NOT run: make test-e2e (orchestrator). Not exercised on Windows. Open: toolset-check §2/§8 re-run; stale ad2b705 line cites in test comments + plugin.js :28-:624 (gateway report); access/network approval kinds have no command text for pendingPrompts; README e2e row says 'pending'.
+
+2026-12-08 Orchestrator review: make test 258 passed + node 89/89, make doctor OK, ~/.hermes untouched (run by the orchestrator). Diff reviewed (pin, tools.context import, requires_hermes >=0.23.6, contract test claim via stored parents, §0 matrix W1-W11). make test-e2e at v0.23.6: 41 passed, 2 failed, 7 errors - harness per-home pm-runtime install and test_5 strict-toolset claim; tracked as k13, not part of k12. Approved for commit.
+
+Committed as 05ebd01 (local, not pushed). e2e red at v0.23.6 tracked in k13.

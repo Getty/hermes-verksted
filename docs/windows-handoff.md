@@ -51,7 +51,9 @@ Konsolenfenster und das Entladen eines Fensters deckt Linux nicht ab.
   (nicht `%LOCALAPPDATA%\hermes`). Der Hermes-Checkout (`<Hermes-Checkout>`) liegt darin als
   `hermes-agent\`. Desktop-Benutzerdaten: `%APPDATA%\Hermes`. Die konkreten Pfade dieser
   Maschine stehen auf Karte k1, nicht im Repository.
-- **Wegwerf-Ort für den Test:** `D:\verksted-k4\` mit `home\`, `desktop\` und `pkg\`. Ein dort
+- **Wegwerf-Ort für den Test:** `D:\verksted-k4\` mit `home\` (Wegwerf-Home), `desktop\`
+  (Desktop-Benutzerdaten), `install-state\` (für `HERMES_INSTALL_STATE_DIR`), `src\` (Klon
+  dieses Repositorys: Quelle des Pakets und des Test-Plugins `e2eprobe`) und `pkg\`. Ein dort
   liegendes `pkg\verksted-0.1.0.zip` stammt von vor `05ebd01` und **darf nicht benutzt werden**
   (falscher `requires_hermes`, alter Interrupt-Import) – das Paket wird neu gebaut
   (`windows-acceptance.md` §0).

@@ -71,9 +71,11 @@ Wegwerf-Home. Deshalb zeigen drei Variablen auf die vorhandene Installation (Her
   (`apps/desktop/electron/main.ts:4832-4847`).
 - `HERMES_DESKTOP_PYTHON` – das Python der fertigen Abhängigkeitsumgebung der echten Installation.
   Ohne diese Variable sucht der Desktop ein `venv` im Checkout; seit v0.23.6 liegt die Umgebung
-  aber unter `<echtes HERMES_HOME>\installs\…` (`source-python.ts:40-57`).
+  aber unter `<echtes HERMES_HOME>\installs\<Schlüssel>\` (`source-python.ts:40-57`). Der
+  Schlüssel sind die ersten 16 Hex-Zeichen von SHA-256 über den aufgelösten Checkout-Pfad
+  (`pm/environments.py:20-22`).
 - `HERMES_INSTALL_STATE_DIR` – ein Ordner im Test-Ort. Ohne ihn baut Hermes beim ersten Start
-  für das Wegwerf-Home eine eigene Abhängigkeitsumgebung (siehe „Ausweg“ unten). Die
+  für das Wegwerf-Home eine eigene Abhängigkeitsumgebung (siehe „nicht greift“ unten). Die
   Linux-Tests machen es genauso.
 
 In der Test-Shell ist `hermes` danach eine Funktion, die dieses Python mit dem Checkout
@@ -87,10 +89,19 @@ $env:HERMES_HOME                  = 'D:\verksted-k4\home'
 $env:HERMES_DESKTOP_USER_DATA_DIR = 'D:\verksted-k4\desktop'
 $env:HERMES_INSTALL_STATE_DIR     = 'D:\verksted-k4\install-state'
 $env:HERMES_DESKTOP_HERMES_ROOT   = $HermesCheckout
-$facts = @(Get-ChildItem "$RealHome\installs\*\facts.json")
-$env:HERMES_DESKTOP_PYTHON = Join-Path (Get-Content $facts[0].FullName -Raw | ConvertFrom-Json).packages.venv.environment 'Scripts\python.exe'
-function hermes { $o = $env:PYTHONPATH; $env:PYTHONPATH = $HermesCheckout
-  try { & $env:HERMES_DESKTOP_PYTHON -m hermes_cli.main @args } finally { $env:PYTHONPATH = $o } }
+# Schlüssel der Umgebung dieses Checkouts: sha256(aufgelöster Pfad)[:16], wie pm/environments.py:20-22
+$CheckoutPath = (Resolve-Path -LiteralPath $HermesCheckout).ProviderPath.TrimEnd('\')
+$sha = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($CheckoutPath))
+$key = (-join ($sha | ForEach-Object { $_.ToString('x2') })).Substring(0, 16)
+$facts = "$RealHome\installs\$key\facts.json"
+$env:HERMES_DESKTOP_PYTHON = Join-Path (Get-Content $facts -Raw | ConvertFrom-Json).packages.venv.environment 'Scripts\python.exe'
+# PYTHONHOME und PYTHONUTF8 wie das Desktop-Backend (apps/desktop/electron/backend-env.ts:236-244)
+function hermes {
+  $oPath = $env:PYTHONPATH; $oHome = $env:PYTHONHOME; $oUtf8 = $env:PYTHONUTF8
+  $env:PYTHONPATH = $HermesCheckout; $env:PYTHONHOME = ''
+  if (-not $env:PYTHONUTF8) { $env:PYTHONUTF8 = '1' }
+  try { & $env:HERMES_DESKTOP_PYTHON -m hermes_cli.main @args }
+  finally { $env:PYTHONPATH = $oPath; $env:PYTHONHOME = $oHome; $env:PYTHONUTF8 = $oUtf8 } }
 # frisches Wegwerf-Home: ein vorhandenes umbenennen, nicht löschen
 $stamp = Get-Date -Format yyyyMMdd-HHmm
 foreach ($d in 'home', 'desktop', 'install-state') {
@@ -101,21 +112,34 @@ New-Item -ItemType Directory -Force "$env:HERMES_HOME\plugins", $env:HERMES_DESK
 
 Nie `$env:HERMES_HOME = ''` setzen: leer fällt auf das echte Home zurück.
 
+`$env:PYTHONHOME = ''` in der Funktion `hermes` entfernt die Variable (PowerShell löscht bei
+leerem Wert); Python behandelt leer und fehlend gleich, der Desktop setzt sie leer.
+
+PowerShell löst `$HermesCheckout` nicht ganz wie Python `Path.resolve()` auf: Die
+Schreibweise bleibt wie eingetippt, Junctions, Symlinks und `subst`-Laufwerke bleiben stehen.
+`$HermesCheckout` deshalb so eintragen, wie der Explorer den Ordner zeigt (Groß-/Kleinschreibung
+genau, kein Junction-Pfad). Die Vorprüfung vergleicht den Schlüssel mit Hermes' eigener
+Ableitung; weicht er ab, findet sie auch die `facts.json` nicht.
+
 **Vorprüfung, bevor irgendetwas startet.** Jede Zeile muss stimmen; sonst den Desktop **nicht**
 starten:
 
 ```powershell
-$facts.Count                                                    # 1 (bei mehr: der Ordner, dessen Name = $key)
-$key = & $env:HERMES_DESKTOP_PYTHON -I -c "import sys,hashlib,pathlib;print(hashlib.sha256(str(pathlib.Path(sys.argv[1]).resolve()).encode()).hexdigest()[:16])" $HermesCheckout
-$key -eq $facts[0].Directory.Name                               # True: die Umgebung gehört zu diesem Checkout
+Test-Path $facts -PathType Leaf                                 # True: Umgebung dieses Checkouts gefunden
+(& $env:HERMES_DESKTOP_PYTHON -I -c "import sys; sys.path.insert(0, sys.argv[1]); from pm.environments import install_key; print(install_key(sys.argv[1]))" $HermesCheckout) -eq $key   # True: Hermes leitet denselben Schlüssel ab
 Test-Path $env:HERMES_DESKTOP_PYTHON -PathType Leaf             # True
 Test-Path "$HermesCheckout\hermes_cli\main.py"                  # True
-$ws = Join-Path (Split-Path (Split-Path (Split-Path $env:HERMES_DESKTOP_PYTHON))) 'workspace\uv.lock'
-(Get-FileHash "$HermesCheckout\uv.lock").Hash -eq (Get-FileHash $ws).Hash   # True: dieselben Abhängigkeiten
+$core = Join-Path (Split-Path (Split-Path (Split-Path $env:HERMES_DESKTOP_PYTHON))) 'workspace\core-uv.lock'
+(Get-FileHash "$HermesCheckout\uv.lock").Hash -eq (Get-FileHash $core).Hash   # True: Umgebung aus diesem Checkout-Stand gebaut
 git -C $HermesCheckout rev-parse HEAD                           # a6d60eda2aa6d0bf59189a79647ca8e35600a141
 Test-Path "$HermesCheckout\venv", "$HermesCheckout\.venv"       # nur notieren
 hermes --version                                                # v0.23.6 … a6d60eda; "Install directory: <Hermes-Checkout>"
 ```
+
+Verglichen wird mit `workspace\core-uv.lock`, nicht mit `workspace\uv.lock`: Das erste ist die
+Kopie des Checkout-Locks beim Bau der Umgebung (`pm/packages.py:997-999`,
+`pm/workspace.py:933`); das zweite enthält zusätzlich die Abhängigkeiten aktivierter Plugins und
+gleicht dem Checkout-Lock nur ohne solche (`pm/packages.py:971-972,989-990`).
 
 Weder die Funktion `hermes` noch das Backend des Desktops ändern Konfiguration, Sessions oder
 Installationsstand des echten Homes (auf Linux nachgestellt). Python legt nur Bytecode-Caches
@@ -127,22 +151,21 @@ dieser Shell. Grund: Ein Update oder eine Reparatur der echten Installation kann
 ersetzen, auf der der Test läuft. Auch `hermes gateway install` nicht benutzen: Der damit
 eingerichtete Dienst verliert `HERMES_INSTALL_STATE_DIR`.
 
-**Ausweg, falls `HERMES_INSTALL_STATE_DIR` nicht greift.** Woran man es erkennt: Im Wegwerf-Home
-entsteht ein Ordner `installs\`, ein Log meldet `preparing dependencies for this data root`,
-oder ein Gateway-Neustart (Szenarien I5, P1, S) scheitert mit `no dependency environment is
-committed for this install; run 'hermes pm repair'`. Dann baut Hermes für das Wegwerf-Home eine
-eigene Abhängigkeitsumgebung mit eigenem uv-Cache. Auf Linux dauerte das 70 s und belegte etwa
-500 MB; unter Windows ist es nicht gemessen und durch den Virenscanner deutlich langsamer. Der
-Desktop wartet beim Start nur 75 s auf das Gateway und kann deshalb beim ersten Start
-abbrechen. So vorgehen:
+**Falls `HERMES_INSTALL_STATE_DIR` nicht greift: stoppen.** Woran man es erkennt: Im
+Wegwerf-Home entsteht ein Ordner `installs\`, ein Log meldet `preparing dependencies for this
+data root`, oder ein Gateway-Neustart (Szenarien I5, P1, S) scheitert mit `no dependency
+environment is committed for this install; run 'hermes pm repair'`. Dann baut Hermes für das
+Wegwerf-Home eine eigene Abhängigkeitsumgebung mit eigenem uv-Cache. Auf Linux dauerte das 70 s
+und belegte etwa 500 MB; unter Windows ist es nicht gemessen und durch den Virenscanner deutlich
+langsamer. Der Desktop wartet beim Start nur 75 s auf das Gateway und kann deshalb beim ersten
+Start abbrechen.
 
-1. Desktop beenden.
-2. In der Test-Shell `Remove-Item Env:HERMES_INSTALL_STATE_DIR`.
-3. `hermes pm repair` ausführen. Das baut genau diese Umgebung im Wegwerf-Home; mit gesetzter
-   Variable lehnt Hermes es ab.
-4. Desktop neu starten (§0.6). Die Gateway-Neustarts in I5, P1 und S gehen danach.
-
-Den Weg und die Dauer im Ergebnis notieren.
+Dann: Desktop beenden, den Befund (welches Zeichen, in welchem Szenario) auf Karte k1 notieren
+und nicht weitertesten. **Nicht** `hermes pm repair` im Wegwerf-Home ausführen, auch nicht ohne
+`HERMES_INSTALL_STATE_DIR`: Dieser Weg ist nicht nachgestellt, und pm nimmt im geliehenen
+Checkout den `tools\`-Ordner des echten Homes, sobald der Checkout einen Install-Stempel ohne
+`runtimeDir` trägt (`pm/environments.py:281-289,293-301`). Eine Reparatur könnte so das echte
+Home berühren.
 
 ### 0.4 Paket und Test-Plugin entpacken
 
@@ -218,7 +241,7 @@ notieren. In der Test-Shell zusätzlich:
 hermes --version              # v0.23.6 … a6d60eda2aa6 (die Funktion aus §0.3, trifft das Wegwerf-Home)
 hermes plugins list           # verksted und e2eprobe: enabled
 Select-String "$env:HERMES_HOME\logs\errors.log" -Pattern "skipped: requires hermes" -ErrorAction SilentlyContinue
-Test-Path "$env:HERMES_HOME\installs"   # False; True heißt: HERMES_INSTALL_STATE_DIR griff nicht (§0.3, Ausweg)
+Test-Path "$env:HERMES_HOME\installs"   # False; True heißt: HERMES_INSTALL_STATE_DIR griff nicht (§0.3, „nicht greift“: stoppen)
 ```
 
 Die `Select-String`-Zeile muss leer bleiben. Steht dort `Plugin 'verksted' skipped: requires hermes …`,
@@ -482,7 +505,7 @@ Szenario darf ein Konsolenfenster erscheinen. Für langsame Läufe den Auftrag *
      `["C:\\verksted k4"]` (oder in `config.yaml`:
      `plugins.entries.verksted.settings.workspaces: ['C:\verksted k4']`), Gateway neu starten
      (`hermes gateway restart --detach` in der Test-Shell; scheitert das mit `no dependency
-     environment is committed…`: §0.3 „Ausweg“), Schritt 4 wiederholen.
+     environment is committed…`: stoppen, §0.3 „nicht greift“), Schritt 4 wiederholen.
   6. Aufräumen: Registrierung, die `.verksted.yaml` aus Schritt 4 und beide Junctions entfernen
      (`Remove-Item` auf die Junction, nie auf den Inhalt ihres Ziels).
 - **Erwartet:** Schritt 2: `folder` des ersten Laufs ist `C:\verksted k4\Ärger\work`; der
@@ -605,7 +628,7 @@ Tools wörtlich anfordern. **Keines davon ist unter Windows gelaufen.**
   `test_18_an_approval_nobody_answers_ends_blocked_and_the_command_does_not_run`.
 - **Schritte:**
   1. `approvals.timeout: 20` in der Wegwerf-`config.yaml`, Gateway neu starten
-     (`hermes gateway restart --detach`; scheitert es: §0.3 „Ausweg“). Einen Lauf mit
+     (`hermes gateway restart --detach`; scheitert es: stoppen, §0.3 „nicht greift“). Einen Lauf mit
      dem gefährlichen Befehl aus Szenario C starten. Das Kind nicht öffnen. Nach 20 s den Lauf und
      das Ergebnis im Eltern-Chat prüfen.
   2. Einen Lauf starten, dessen erste Handlung eine Rückfrage ist; das Desktop-Fenster innerhalb
@@ -660,7 +683,7 @@ Tools wörtlich anfordern. **Keines davon ist unter Windows gelaufen.**
 - **Schritte (MCP):** in der Wegwerf-`config.yaml` unter `mcp_servers:` einen Server eintragen,
   der beim Start eine Zeile in eine Datei schreibt (ein `python -c`, das an
   `D:\verksted-k4\spawn.txt` anhängt und dann stdin liest), mit `enabled: false`; Gateway neu
-  starten (`hermes gateway restart --detach`; scheitert es: §0.3 „Ausweg“); Lauf mit
+  starten (`hermes gateway restart --detach`; scheitert es: stoppen, §0.3 „nicht greift“); Lauf mit
   `toolsets: [file]`. Mit `enabled: true` wiederholen.
 - **Erwartet (MCP):** ausgeschaltet: `spawn.txt` wird nie geschrieben, das Kind hat kein
   MCP-Tool. Eingeschaltet: der Server startet einmal mit dem Gateway (eine Zeile), der Lauf wird

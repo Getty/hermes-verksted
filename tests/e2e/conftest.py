@@ -23,7 +23,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _e2e_session():
+def _e2e_session(request):
     preflight()  # fail loud (error, not skip) when the pinned Hermes / venv is missing
     if shutil.which("node") is None:
         raise HarnessError("node is not on PATH: the Desktop stand-in needs it (node >= 22)")
@@ -31,6 +31,17 @@ def _e2e_session():
         shutil.rmtree(E2E_ROOT, ignore_errors=True)
     E2E_ROOT.mkdir(parents=True)
     yield
+    # Throwaway homes are not kept: a passed test removes its own root, the rest goes here. What a failed test
+    # left (ensure.log + the gateway's logs) is copied to .dev/e2e-failed/ first, then .dev/e2e goes.
+    kept = E2E_ROOT.parent / "e2e-failed"
+    shutil.rmtree(kept, ignore_errors=True)
+    for root in (sorted(E2E_ROOT.glob("*")) if request.session.testsfailed else []):
+        for src in (root / "ensure.log", *(root / "home" / "logs").glob("*.log")):
+            if src.is_file():
+                dst = kept / root.name / src.name
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, dst)
+    shutil.rmtree(E2E_ROOT, ignore_errors=True)
 
 
 @pytest.fixture

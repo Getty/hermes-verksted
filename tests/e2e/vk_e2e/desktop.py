@@ -3,7 +3,9 @@ what is real and what is faked."""
 from __future__ import annotations
 
 import json
+import os
 import queue
+import signal
 import subprocess
 import threading
 import time
@@ -149,6 +151,9 @@ class DesktopWindow:
                     pass
         finally:
             if self.proc.poll() is None:
-                self.proc.kill()
+                try:  # start_new_session: the group is the shim and anything it spawned
+                    os.killpg(self.proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
                 self.proc.wait(timeout=5)
             self._err.close()

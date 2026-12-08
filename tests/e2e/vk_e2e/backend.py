@@ -173,7 +173,12 @@ class Backend:
     # --- process ----------------------------------------------------------------------------
     def env(self) -> dict[str, str]:
         e = {k: os.environ[k] for k in ("PATH", "LANG", "LC_ALL", "TZ") if k in os.environ}
+        # Hermes v0.23.6 (pm/environments.py:37-55, hermes_cli/gateway_runtime_start.py:97-102): a launcher that names an
+        # install-state folder keeps the interpreter it runs on; Hermes then builds no per-home dependency environment
+        # (`installs/<key>/pm-runtime`, `uv sync`, 100-320 MB and minutes per home) and the gateway runs on this
+        # process's own venv, .dev/venv. Without it `gateway ensure` bootstraps one in every fresh home.
         e.update(HOME=str(self.user), USERPROFILE=str(self.user), HERMES_HOME=str(self.home), TMPDIR=str(self.root),
+                 HERMES_INSTALL_STATE_DIR=str(self.root / "install-state"),
                  PYTHONUNBUFFERED="1", OPENAI_API_KEY="loopback-only", OPENAI_BASE_URL=self.model_url)
         return e
 
@@ -226,19 +231,47 @@ class Backend:
             deadline = time.monotonic() + 15
             while time.monotonic() < deadline and self.leftover_pids():
                 time.sleep(0.3)
-            for pid in self.leftover_pids():
+            stragglers = self.leftover_pids()
+            for pid in stragglers:
                 forced.append(pid)
                 try:
                     cmd = (Path("/proc") / str(pid) / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")[:200]
                 except OSError:
                     cmd = "?"
                 self.forced_info.append((pid, cmd))
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+            # A straggler is reported (the test fails) and then killed with its whole child tree, so nothing is
+            # left running: children that dropped the HERMES_HOME variable are found through the parent links.
+            tree = self._with_descendants(stragglers)
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                for pid in tree:
+                    try:
+                        os.kill(pid, sig)
+                    except ProcessLookupError:
+                        pass
+                if sig == signal.SIGTERM:
+                    time.sleep(1.0)
             time.sleep(0.2)
         return forced
+
+    @staticmethod
+    def _with_descendants(pids: list[int]) -> list[int]:
+        parent_of: dict[int, int] = {}
+        for p in Path("/proc").iterdir():
+            if not p.name.isdigit():
+                continue
+            try:
+                stat = (p / "stat").read_text()
+                parent_of[int(p.name)] = int(stat[stat.rindex(")") + 2:].split()[1])
+            except (OSError, ValueError):
+                continue
+        tree, todo = list(pids), list(pids)
+        while todo:
+            cur = todo.pop()
+            for pid, ppid in parent_of.items():
+                if ppid == cur and pid not in tree:
+                    tree.append(pid)
+                    todo.append(pid)
+        return tree
 
     def leftover_pids(self) -> list[int]:
         """Every process whose environment names this HERMES_HOME (the gateway, its children)."""

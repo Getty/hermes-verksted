@@ -4,7 +4,9 @@
 #   make test       agent-side tests (pytest, incl. the contract test against the pinned Hermes)
 #                   and the Desktop part's tests (node --test)
 #   make test-e2e   the Linux end-to-end suite: real Hermes backend, Node stand-in for the
-#                   Desktop renderer (~4-5 min; not part of make test)
+#                   Desktop renderer (not part of make test); homes run on .dev/venv
+#                   (HERMES_INSTALL_STATE_DIR, no per-home dependency install) and are
+#                   removed at the end; logs of failed tests stay in .dev/e2e-failed/
 #   make dev-link   symlink the package into the throwaway home .dev/home
 #   make install    copy the committed package (HEAD) there instead; INSTALL_HOME=… for another
 #                   home under .dev/
@@ -63,7 +65,7 @@ test-agent:
 test-desktop:
 	node --test 'tests/desktop/**/*.test.mjs'
 
-# Its own throwaway homes under .dev/e2e (tests/e2e/pytest.ini); two runs at once wipe each other's.
+# Its own throwaway homes under .dev/e2e (tests/e2e/pytest.ini), removed at the end; two runs at once wipe each other's.
 test-e2e:
 	"$(PYTHON)" -m pytest tests/e2e -q
 

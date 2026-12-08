@@ -1,0 +1,24 @@
+---
+claimed_at: 2026-12-08T06:56:45Z
+claimed_by: verksted-worker
+class: standard
+completed: 2026-12-08T08:17:47Z
+created: 2026-12-08T06:33:42Z
+id: 17
+priority: medium
+started: 2026-12-08T06:34:16Z
+status: done
+tags:
+- step-3
+title: C2 unknown keeps the folder lock; C4 approval chip shows path/host for access/network
+  requests
+updated: 2026-12-08T08:17:47Z
+---
+
+Brief 2026-12-08 C2 (a): a run in state unknown keeps the folder lock until the user resolves it in the Desktop (store.py FINAL_STATES / lock query). C4 (a): approval requests of kind access/network carry no command (tui_gateway/contracts/server_requests.py:176-233); the chip in desktop/plugin.js shows the path or host instead. Small, with tests.
+
+2026-12-08 06:38 Today unknown is in FINAL_STATES (store.py:44) and outside the partial unique index, so it frees the folder; no Verksted-side way to resolve it exists (send refuses outcome_unknown, cancel answers already_final). Plan: lock = active states OR (unknown AND resolved_at IS NULL), new Desktop button + POST /runs/{id}/resolve sets resolved_at; schema-2 unknowns are grandfathered as resolved in the migration. C4: approval open_requests of kind access/network show path resp. host.
+
+Fertig zur Review (k17, C2a + C4a). C2: Vorher gab es keinen Ausweg (unknown war final und gab den Ordner frei; send verweigert outcome_unknown, cancel liefert already_final; Hermes' eigenes prompt.resolve_unknown ist bewusst tabu). Kleinster Ausweg ergaenzt: Spalte runs.resolved_at; Ordner-Lock-Index gilt fuer aktive Zustaende ODER unknown mit resolved_at NULL; Store.resolve_unknown (idempotent, nur unknown); Route POST /runs/{id}/resolve; Desktop-Knopf 'Als geklaert markieren' (kein Claim, kein Gateway-Aufruf). folder_busy nennt state unknown, Ansicht folder_locked. Migration 2->3 stellt alte unknown-Runs als geklaert ein (kein rueckwirkender Lock). C4: approvalTarget in plugin.js und approval_target im Store zeigen bei access den Pfad, bei network den Host statt eines leeren command. Tests in tests/agent und tests/desktop; make test 289 pytest + 93 node gruen. Hinweis: e2e test_15 betrifft unknown - der Test-Writer sollte pruefen, ob er nun mit dem Lock rechnet. Nicht auf Windows geprueft; e2e nicht gelaufen.
+
+2026-12-08 08:17 Committed b7a8a3e (unknown lock, resolve, approval target), e2e claims 751f080

@@ -1,0 +1,4 @@
+name: ccs_standin
+version: 0.0.1
+description: Stand-in for hermes-claude-code-sessions in tests/e2e (not Verksted), one tool in the toolset claude_code_sessions
+provides_tools: [ccs_probe]

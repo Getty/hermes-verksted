@@ -156,8 +156,9 @@ def test_2_rueckfrage_answered_by_the_user(env):
     out = tool_result(receipt)
     assert out["state"] == "running" and out["label"] == "Rückfrage" and out["waiting_for"] == "clarify", out
     child, handle = out["session_id"], out["handle"]
-    # the Desktop UI shows it and 'Session öffnen' opens the child on the stored route
-    assert "Rückfrage" in win.render("status")["text"]
+    # the Desktop UI shows it and 'Session öffnen' opens the child on the stored route. k14: the parent's wait now ends
+    # on the gateway's hook, possibly before the Desktop part's next poll, so give the UI its tick first.
+    pump(win, lambda: "Rückfrage" in win.render("status")["text"], what="the status bar shows the Rückfrage")
     page = win.render("page")
     assert "Rückfrage" in page["text"] and "Session öffnen" in page["buttons"]
     win.click("page", "Session öffnen")
@@ -273,21 +274,24 @@ def test_4b_takeover_of_a_running_run_reconciles_without_a_second_start(env):
 
 
 # 5 ------------------------------------------------------------------------------------------------------
-def test_5_toolset_exceeding_the_listed_set_is_refused_before_submit(env):
+def test_5_an_explicit_list_is_exact_the_extra_plugin_toolset_never_reaches_the_child(env):
+    """k16 at v0.23.6: Hermes treats an explicit pick as strict (gateway/session_policy.py:670-748), so with e2eprobe
+    enabled `toolsets: [file]` still ends `finished`: the child holds file tools only, no plugin tool."""
     win = env.window("verksted")
-    folder = folder_for(env, "toolsets-refused")
+    folder = folder_for(env, "toolsets-exact")
     (folder / ".verksted.yaml").write_text("version: 1\ntoolsets: [file]\n", encoding="utf-8")
-    env.model.when("CHILD_TS", Final("must never run"))
+    env.model.when("CHILD_TS", Final("answered with file tools only"))
     parent_run(env, "TS", folder, "CHILD_TS answer", wait=60)
     psid, adm = parent_turn(env, win, "PARENT_TS go", "ts")
-    out = tool_result(pump(win, lambda: (r := win.request_profile("prompt.receipt", session_id=psid, admission_id=adm["admission_id"],
-                                                                include_result=True))["status"] == "terminal" and r))
-    assert out["state"] == "refused", out
-    assert out["reason"] == "toolsets_exceeded" and "e2eprobe" in out["extra"], out
-    child_calls = [c for c in win.rpc_calls() if c["params_in"].get("cwd") == str(folder)]
-    assert child_calls, "the child session was created"
-    assert [c for c in win.rpc_calls("prompt.submit") if "must never run" in str(c["params_in"].get("text", ""))] == []
-    assert not [r for r in env.model.requests if "CHILD_TS" in r["user"]], "the child model was never asked"
+    out = tool_result(_terminal(win, psid, adm))
+    assert out["state"] == "finished" and out["outcome"] == "completed", out
+    assert out["effective_toolsets"] == ["file"], out
+    creates = [c for c in win.rpc_calls("session.create") if c["params_in"].get("cwd") == str(folder)]
+    assert len(creates) == 1 and creates[0]["params_wire"]["toolsets"] == ["file", "no_mcp"], creates
+    child = [r for r in env.model.requests if "CHILD_TS" in r["user"]]
+    assert child, "the child model was asked"
+    assert "write_file" in child[0]["tools"], child[0]["tools"]
+    assert not {"e2e_ping", "verksted"} & set(child[0]["tools"]), child[0]["tools"]
 
 
 def test_5b_listing_the_extra_toolset_passes(env):
@@ -396,9 +400,9 @@ def test_9_the_same_folder_name_in_two_parents_gets_two_sessions(env):
                 c["params_in"].get("cwd") in {str(f) for f in folders}]
 
 
-def test_10_an_empty_toolset_list_runs_with_verksted_own_tool_only(e2e):
-    # k3 fix 3: with the plugin enabled the child keeps Verksted's own toolset; an empty selection
-    # tolerates exactly that tool, by name, in tools.show.
+def test_10_an_empty_toolset_list_is_sent_as_empty_and_the_child_gets_no_tools(e2e):
+    # k16 at v0.23.6: an explicit empty list is strict, so even with the plugin enabled the child gets no tool at all,
+    # not Verksted's own either (it used to keep it, k3 fix 3).
     env = e2e({"verksted": REPO / "verksted"}).start()
     win = env.window("verksted")
     folder = folder_for(env, "empty")
@@ -408,9 +412,13 @@ def test_10_an_empty_toolset_list_runs_with_verksted_own_tool_only(e2e):
     psid, adm = parent_turn(env, win, "PARENT_EMPTY go", "empty")
     out = tool_result(_terminal(win, psid, adm))
     assert out["state"] == "finished" and out["result"] == "answered without tools", out
-    assert set(out["effective_toolsets"] or []) <= {"verksted"}, out
+    assert out["effective_toolsets"] == [], out
+    # k16: an empty list goes on the wire as [] (no `no_mcp`: Hermes reads [] as none at all)
+    creates = [c for c in win.rpc_calls("session.create") if c["params_in"].get("cwd") == str(folder)]
+    assert len(creates) == 1 and creates[0]["params_wire"]["toolsets"] == [], creates
+    assert out["toolsets"] == [], out
     child = [r for r in env.model.requests if "CHILD_EMPTY" in r["user"]]
-    assert child and set(child[0]["tools"]) <= {"verksted"}, child[:1]
+    assert child and child[0]["tools"] == [], child[:1]
 
 
 # 11 -----------------------------------------------------------------------------------------------------
@@ -636,3 +644,26 @@ def test_15_a_gateway_killed_mid_turn_leaves_the_run_unknown_and_nothing_is_retr
     for _ in range(3):
         b.tick()
     assert not _child_calls(b, "prompt.submit", handle) and "session.create" not in sent_methods(b)
+    # k17: unknown keeps the folder locked; the user resolves it in the Desktop, only then a new run may start
+    assert status["folder_locked"] is True, status
+    creates_before = len([c for c in b.rpc_calls("session.create") if c["params_in"].get("cwd") == str(folder)])
+    env.model.when("CHILD_AFTER", Final("second run in the freed folder"))
+    again = {"action": "run", "folder": str(folder), "task": "CHILD_AFTER answer", "wait_seconds": 0}
+    busy = _parent_call(env, b, psid, "RUN_LOCKED", again, "kill3")
+    assert busy["ok"] is False and busy["error"]["code"] == "folder_busy" and busy["error"]["state"] == "unknown", busy
+    assert busy["error"]["handle"] == handle, busy
+    assert store_rows(env, "SELECT COUNT(*) AS n FROM runs WHERE target_dir=?", str(folder))[0]["n"] == 1
+    assert len([c for c in b.rpc_calls("session.create") if c["params_in"].get("cwd") == str(folder)]) == creates_before
+    # the Desktop button 'Als geklärt markieren' (POST /runs/{id}/resolve): no claim, no call to Hermes
+    methods_before = len(sent_methods(b))
+    b.tick()
+    b.click("page", "Als geklärt markieren")
+    resolved = pump(b, lambda: (store_rows(env, "SELECT resolved_at FROM runs WHERE run_id=?", handle) or [{}])[0].get("resolved_at"),
+                    what="run resolved")
+    assert resolved and len(sent_methods(b)) == methods_before
+    status = _parent_call(env, b, psid, "STATUS_RESOLVED", {"action": "status", "handle": handle}, "kill4")
+    assert status["state"] == "unknown" and status["folder_locked"] is False, status
+    fresh = _parent_call(env, b, psid, "RUN_FREED", again, "kill5")
+    assert fresh["ok"] is True and fresh["handle"] != handle, fresh
+    pump(b, run_by_state(b, fresh["handle"], "finished"), what="second run finished")
+    assert_never_answers(b, env)

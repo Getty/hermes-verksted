@@ -1,461 +1,712 @@
-# Windows acceptance scenarios for Verksted step 1 (k4)
+# Windows-Abnahme für Verksted
 
-Manual scenarios for the maintainer (or a Claude Code session on the Windows box). They are the
-real acceptance of card k4 and of the Windows rows of `docs/architecture.md` §7 that the step-1
-prototype (k3) touches. Nothing here has been run on Windows. Each scenario names the Linux
-stand-in test that mirrors it (`tests/e2e/test_verksted_e2e.py` and `tests/e2e/test_verksted_k11_e2e.py`,
-run with `.dev/venv/bin/python -m pytest tests/e2e -v`; real Hermes backend at the pinned revision
-(`v0.23.6` = `a6d60eda` since k12, `ad2b705` before), the Desktop
-window is a Node shim); a green stand-in says nothing about drive letters,
-the real Desktop renderer, the packaged app or a console window. Report results as
-"exercised on Windows build `<commit>`", per scenario, pass / fail / not run.
+Handbuch für den Testlauf des Maintainers (oder einer Claude-Code-Sitzung auf der
+Windows-Maschine). Die Szenarien sind die eigentliche Abnahme von Karte k4 und der
+Windows-Zeilen in `docs/architecture.md` §7. **Nichts hier ist bisher unter Windows gelaufen.**
 
-Fixed vocabulary in the Desktop part (German, from `verksted/desktop/plugin.js`):
-"Rückfrage", "Freigabe erforderlich", "Session öffnen", "wird gestartet", "läuft", "fertig",
-"abgelehnt", "unbekannt", "wartet auf Hermes Desktop".
+**Reihenfolge (Entscheidung A1 b):** zuerst die Einrichtung (§0) und die Szenarien **A–F als
+Gate** (Schritt 1, k4; etwa 2 h). Erst wenn sie bestehen, folgen G–S in einer zweiten Sitzung.
 
-## 0 Preconditions (once)
+Jedes Szenario nennt seinen Linux-Stand-in (`tests/e2e/test_verksted_e2e.py`,
+`tests/e2e/test_verksted_k11_e2e.py`; echtes Hermes-Backend am Pin `v0.23.6` = `a6d60eda`,
+das Desktop-Fenster ist ein Node-Nachbau). Ein grüner Stand-in sagt nichts über
+Laufwerksbuchstaben, den echten Desktop-Renderer, die gebaute App oder Konsolenfenster.
+Ergebnis je Szenario: „gefahren auf Windows-Build `<commit>`: bestanden / gescheitert / nicht
+gefahren“.
 
-1. **Record the build** as in `docs/hermes-interfaces.md` "Windows check for the maintainer" §1–2:
-   Desktop version and install stamp, backend version and commit, native or WSL backend. The
-   package is pinned to Hermes `v0.23.6` (`a6d60eda`, k12; written against `ad2b705`); on any other build, say so in the
-   report and expect interface drift (re-run that document's §5 console checks first).
-2. **A throwaway Desktop home, not the real one.** Quit the Desktop, then start it with
-   `HERMES_HOME=C:\verksted-k4\home` and `HERMES_DESKTOP_USER_DATA_DIR=C:\verksted-k4\desktop`
-   (`docs/hermes-interfaces.md` Windows check 4a). If the packaged app ignores the variables,
-   stop: installing into the maintainer's own Hermes home or Desktop (`%LOCALAPPDATA%\hermes`)
-   needs the maintainer's explicit go-ahead. A Claude Code session must ask first.
-3. **Install the package** (copy, not symlink, on Windows). From a release zip
-   (`make package` on the Linux box writes `dist\verksted-<version>.zip`; its top folder is
-   `verksted\`), in PowerShell with the two throwaway variables set (the same shell later starts
-   the Desktop, so it inherits them):
-   ```powershell
-   $env:HERMES_HOME = 'C:\verksted-k4\home'
-   $env:HERMES_DESKTOP_USER_DATA_DIR = 'C:\verksted-k4\desktop'
-   New-Item -ItemType Directory -Force "$env:HERMES_HOME\plugins" | Out-Null
-   # update: remove the old copy first, so no file of an older build survives
-   Remove-Item -Recurse -Force "$env:HERMES_HOME\plugins\verksted" -ErrorAction SilentlyContinue
-   Expand-Archive .\verksted-0.1.0.zip -DestinationPath "$env:HERMES_HOME\plugins"   # yields plugins\verksted\
-   Get-ChildItem "$env:HERMES_HOME\plugins\verksted" -Recurse -Force |
-     Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }          # must print nothing (no links)
-   # update: the Desktop half is copied once and kept while its mtime looks current - delete it
-   # BEFORE the next Rescan, or an old plugin.js stays (scenario S)
-   Remove-Item -Recurse -Force "$env:HERMES_HOME\desktop-plugins\verksted" -ErrorAction SilentlyContinue
-   ```
-   Without a zip, copy the repo's `verksted\` folder to `$env:HERMES_HOME\plugins\verksted`
-   (`Copy-Item -Recurse`). Do not run `hermes plugins enable` or `hermes plugins install` (they
-   re-resolve the whole dependency environment into the home); edit `C:\verksted-k4\home\config.yaml`
-   instead:
-   ```yaml
-   plugins:
-     enabled: [verksted]
-   approvals:
-     mode: manual      # a dangerous command must prompt (scenario B)
-     timeout: 300      # scenario P shortens it to 20
-   tools:
-     tool_search:
-       enabled: "off"  # optional: without it the main agent reaches `verksted` only via
-                       # tool_search -> tool_call (plugin tools are deferred at ad2b705 and v0.23.6)
-   ```
-   Keep the `_config_version` Hermes wrote. Restart the gateway (`hermes gateway restart --detach`
-   in that shell) so the agent half and `dashboard/plugin_api.py` load. Packaged-app check: if
-   the Desktop ignores the two variables, stop (see step 2).
-4. **Enable the Desktop half**: Capabilities, Plugins, Rescan, then "Verksted" on (it is opt-in, per window
-   origin). Both halves are needed; without the Desktop half a run stays "wartet auf Hermes Desktop".
-5. **Test folder with space and umlaut**: create `C:\verksted k4\Ärger\work` (and, for scenario D,
-   a second folder `C:\verksted k4\Ärger\work2`). A model that can follow instructions is needed;
-   the prompts below are explicit on purpose.
-6. Open DevTools (Ctrl+Shift+I) once, to read console errors and `Verksted` warnings; watch the
-   taskbar for new console windows throughout.
+Feste Begriffe im Desktop-Teil (aus `verksted/desktop/plugin.js`): „Rückfrage“, „Freigabe
+erforderlich“, „Frage abgelaufen“, „Session öffnen“, „wird gestartet“, „läuft“, „wird
+gestoppt“, „fertig“, „abgelehnt“, „unbekannt“, „Als geklärt markieren“, „wartet auf Hermes
+Desktop“.
 
-Start each scenario in a fresh parent chat of the Desktop (the "parent").
+## 0 Einrichtung (einmal, ca. 45 min)
 
-## A Happy path, folder with space and umlaut, no console window
+Die Maschine, wie sie ist, steht in `docs/windows-handoff.md` §2; die Regeln in §3 dort.
+Kurz: Das echte Home (`<echtes HERMES_HOME>`, benutzerweit über `HERMES_HOME`) bleibt
+unberührt. Getestet wird in `D:\verksted-k4\`. Zwei Platzhalter sind einzusetzen; die Werte
+dieser Maschine stehen auf Karte k1:
 
-- **Covers:** §7 "Windows-Ordner mit Leerzeichen und Umlaut" (file operation lands in the right
-  folder; no new console) and §7.1 "Ein Tool-Aufruf erzeugt einen gespeicherten Auftrag; die
-  Desktop-Ergänzung startet ... eine Session in einem Testordner".
-- **Linux stand-in:** `test_1_happy_path`.
-- **Steps:**
-  1. In the parent chat: *"Use the verksted tool: action run, folder `C:\verksted k4\Ärger\work`,
+- `<echtes HERMES_HOME>` – der Wert der benutzerweiten Variable
+  (`[Environment]::GetEnvironmentVariable('HERMES_HOME', 'User')`);
+- `<Hermes-Checkout>` – der Hermes-Checkout, aus dem Backend und Desktop gebaut sind,
+  normalerweise `<echtes HERMES_HOME>\hermes-agent`.
+
+### 0.1 Paket aus GitHub holen und bauen
+
+In einer normalen PowerShell (hier wird noch kein Hermes aufgerufen):
+
+```powershell
+New-Item -ItemType Directory -Force D:\verksted-k4\pkg | Out-Null
+cd D:\verksted-k4
+if (Test-Path .\src) { cd .\src; git pull } else { git clone https://github.com/Getty/hermes-verksted.git src; cd .\src }
+git log -1 --oneline        # den Commit notieren: das ist der getestete Stand
+# altes Paket (von vor 05ebd01) wegräumen, nicht weiterverwenden
+Move-Item ..\pkg\verksted-0.1.0.zip ..\pkg\verksted-0.1.0.alt.zip -ErrorAction SilentlyContinue
+git archive --format=zip --prefix=verksted/ -o ..\pkg\verksted-0.1.0.zip HEAD:verksted
+```
+
+`git archive` macht dasselbe wie `make package` auf Linux: die Zip enthält genau den Ordner
+`verksted\` aus dem Commit.
+
+### 0.2 Echten Desktop ganz beenden
+
+Hermes Desktop schließen, auch im Tray (Rechtsklick → Beenden). Prüfen:
+
+```powershell
+Get-Process Hermes -ErrorAction SilentlyContinue    # darf nichts ausgeben
+```
+
+### 0.3 Eine PowerShell für den ganzen Test
+
+Ab hier läuft alles in **einer** PowerShell. Diese Shell bleibt bis zum Ende offen; der Desktop
+wird aus ihr gestartet und erbt nur so die Variablen.
+
+**Warum drei Backend-Variablen.** Der Desktop sucht sein Backend unter `HERMES_HOME\hermes-agent`
+und `HERMES_HOME\bin`. Im Wegwerf-Home liegt dort nichts; er zeigt dann statt des Onboardings
+die Einrichtungskarte (§0.7), und „Hermes lokal installieren“ legte ein zweites Hermes ins
+Wegwerf-Home. Deshalb zeigen drei Variablen auf die vorhandene Installation (Hermes
+`a6d60eda`):
+
+- `HERMES_DESKTOP_HERMES_ROOT` – der Hermes-Checkout; hat Vorrang vor der Suche
+  (`apps/desktop/electron/main.ts:4832-4847`).
+- `HERMES_DESKTOP_PYTHON` – das Python der fertigen Abhängigkeitsumgebung der echten Installation.
+  Ohne diese Variable sucht der Desktop ein `venv` im Checkout; seit v0.23.6 liegt die Umgebung
+  aber unter `<echtes HERMES_HOME>\installs\…` (`source-python.ts:40-57`).
+- `HERMES_INSTALL_STATE_DIR` – ein Ordner im Test-Ort. Ohne ihn baut Hermes beim ersten Start
+  für das Wegwerf-Home eine eigene Abhängigkeitsumgebung (siehe „Ausweg“ unten). Die
+  Linux-Tests machen es genauso.
+
+In der Test-Shell ist `hermes` danach eine Funktion, die dieses Python mit dem Checkout
+aufruft. `<echtes HERMES_HOME>\bin\hermes.exe` funktioniert mit gesetztem
+`HERMES_INSTALL_STATE_DIR` nicht und wird in dieser Shell nie aufgerufen.
+
+```powershell
+$RealHome       = '<echtes HERMES_HOME>'      # einsetzen (Karte k1)
+$HermesCheckout = '<Hermes-Checkout>'         # einsetzen, meist "$RealHome\hermes-agent"
+$env:HERMES_HOME                  = 'D:\verksted-k4\home'
+$env:HERMES_DESKTOP_USER_DATA_DIR = 'D:\verksted-k4\desktop'
+$env:HERMES_INSTALL_STATE_DIR     = 'D:\verksted-k4\install-state'
+$env:HERMES_DESKTOP_HERMES_ROOT   = $HermesCheckout
+$facts = @(Get-ChildItem "$RealHome\installs\*\facts.json")
+$env:HERMES_DESKTOP_PYTHON = Join-Path (Get-Content $facts[0].FullName -Raw | ConvertFrom-Json).packages.venv.environment 'Scripts\python.exe'
+function hermes { $o = $env:PYTHONPATH; $env:PYTHONPATH = $HermesCheckout
+  try { & $env:HERMES_DESKTOP_PYTHON -m hermes_cli.main @args } finally { $env:PYTHONPATH = $o } }
+# frisches Wegwerf-Home: ein vorhandenes umbenennen, nicht löschen
+$stamp = Get-Date -Format yyyyMMdd-HHmm
+foreach ($d in 'home', 'desktop', 'install-state') {
+  if (Test-Path "D:\verksted-k4\$d") { Rename-Item "D:\verksted-k4\$d" "$d-alt-$stamp" }
+}
+New-Item -ItemType Directory -Force "$env:HERMES_HOME\plugins", $env:HERMES_DESKTOP_USER_DATA_DIR, $env:HERMES_INSTALL_STATE_DIR | Out-Null
+```
+
+Nie `$env:HERMES_HOME = ''` setzen: leer fällt auf das echte Home zurück.
+
+**Vorprüfung, bevor irgendetwas startet.** Jede Zeile muss stimmen; sonst den Desktop **nicht**
+starten:
+
+```powershell
+$facts.Count                                                    # 1 (bei mehr: der Ordner, dessen Name = $key)
+$key = & $env:HERMES_DESKTOP_PYTHON -I -c "import sys,hashlib,pathlib;print(hashlib.sha256(str(pathlib.Path(sys.argv[1]).resolve()).encode()).hexdigest()[:16])" $HermesCheckout
+$key -eq $facts[0].Directory.Name                               # True: die Umgebung gehört zu diesem Checkout
+Test-Path $env:HERMES_DESKTOP_PYTHON -PathType Leaf             # True
+Test-Path "$HermesCheckout\hermes_cli\main.py"                  # True
+$ws = Join-Path (Split-Path (Split-Path (Split-Path $env:HERMES_DESKTOP_PYTHON))) 'workspace\uv.lock'
+(Get-FileHash "$HermesCheckout\uv.lock").Hash -eq (Get-FileHash $ws).Hash   # True: dieselben Abhängigkeiten
+git -C $HermesCheckout rev-parse HEAD                           # a6d60eda2aa6d0bf59189a79647ca8e35600a141
+Test-Path "$HermesCheckout\venv", "$HermesCheckout\.venv"       # nur notieren
+hermes --version                                                # v0.23.6 … a6d60eda; "Install directory: <Hermes-Checkout>"
+```
+
+Weder die Funktion `hermes` noch das Backend des Desktops ändern Konfiguration, Sessions oder
+Installationsstand des echten Homes (auf Linux nachgestellt). Python legt nur Bytecode-Caches
+(`__pycache__`) im Checkout und in Hermes' Python-Ablage an, die beide im echten Home liegen.
+
+**Solange der Test läuft:** Die echte Installation bleibt ruhig. Also kein `hermes update`,
+kein echter Desktop, kein `hermes pm repair` und nie `<echtes HERMES_HOME>\bin\hermes.exe` in
+dieser Shell. Grund: Ein Update oder eine Reparatur der echten Installation kann die Umgebung
+ersetzen, auf der der Test läuft. Auch `hermes gateway install` nicht benutzen: Der damit
+eingerichtete Dienst verliert `HERMES_INSTALL_STATE_DIR`.
+
+**Ausweg, falls `HERMES_INSTALL_STATE_DIR` nicht greift.** Woran man es erkennt: Im Wegwerf-Home
+entsteht ein Ordner `installs\`, ein Log meldet `preparing dependencies for this data root`,
+oder ein Gateway-Neustart (Szenarien I5, P1, S) scheitert mit `no dependency environment is
+committed for this install; run 'hermes pm repair'`. Dann baut Hermes für das Wegwerf-Home eine
+eigene Abhängigkeitsumgebung mit eigenem uv-Cache. Auf Linux dauerte das 70 s und belegte etwa
+500 MB; unter Windows ist es nicht gemessen und durch den Virenscanner deutlich langsamer. Der
+Desktop wartet beim Start nur 75 s auf das Gateway und kann deshalb beim ersten Start
+abbrechen. So vorgehen:
+
+1. Desktop beenden.
+2. In der Test-Shell `Remove-Item Env:HERMES_INSTALL_STATE_DIR`.
+3. `hermes pm repair` ausführen. Das baut genau diese Umgebung im Wegwerf-Home; mit gesetzter
+   Variable lehnt Hermes es ab.
+4. Desktop neu starten (§0.6). Die Gateway-Neustarts in I5, P1 und S gehen danach.
+
+Den Weg und die Dauer im Ergebnis notieren.
+
+### 0.4 Paket und Test-Plugin entpacken
+
+```powershell
+Expand-Archive D:\verksted-k4\pkg\verksted-0.1.0.zip -DestinationPath "$env:HERMES_HOME\plugins"   # ergibt plugins\verksted\
+Copy-Item -Recurse D:\verksted-k4\src\tests\e2e\fixtures\e2eprobe "$env:HERMES_HOME\plugins\e2eprobe" # nur für Szenario F
+Get-ChildItem "$env:HERMES_HOME\plugins" -Recurse -Force |
+  Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }      # muss leer bleiben (keine Links)
+```
+
+`e2eprobe` ist ein winziges Test-Plugin (ein Tool `e2e_ping`, Toolset `e2eprobe`); Szenario F
+braucht ein zusätzliches Plugin-Toolset im Profil.
+
+### 0.5 `config.yaml` schreiben
+
+Nicht `hermes plugins enable` oder `hermes plugins install` benutzen. Die Datei ohne BOM
+schreiben:
+
+```powershell
+$cfg = @'
+_config_version: 56
+plugins:
+  enabled: [verksted, e2eprobe]
+approvals:
+  mode: manual      # ein gefährlicher Befehl muss nachfragen (Szenario C)
+  timeout: 300
+tools:
+  tool_search:
+    enabled: "off"  # sonst erreicht der Hauptagent verksted nur über tool_search -> tool_call
+'@
+[IO.File]::WriteAllText("$env:HERMES_HOME\config.yaml", $cfg)
+```
+
+`agent.clarify_timeout` bleibt auf dem Hermes-Standard (90 s); Verksted verlangt keine
+Änderung (Szenario B).
+
+### 0.6 Desktop aus dieser Shell starten
+
+Nur wenn die Vorprüfung aus §0.3 vollständig stimmte:
+
+```powershell
+& "$HermesCheckout\apps\desktop\release\win-unpacked\Hermes.exe"
+```
+
+Nie über Startmenü, Taskleiste oder Explorer starten – dann nimmt er das echte Home und kennt
+die Backend-Variablen nicht.
+
+### 0.7 Zugangsdaten per Onboarding (A3 a)
+
+Das frische Home hat keine Modell-Zugangsdaten. Der Desktop zeigt sein Onboarding: dort den
+Modell-Anbieter einrichten wie gewohnt. Die Zugangsdaten landen in `D:\verksted-k4\home`, das
+echte Home bleibt unberührt. Nichts aus dem echten Home kopieren. Ein Modell, das
+Anweisungen genau befolgt, ist nötig; die Prompts unten sind absichtlich ausführlich.
+
+**Stopp, wenn statt des Onboardings eine Installations- oder Verbindungsauswahl erscheint**
+(Titel „Hermes Desktop einrichten“, Knöpfe „Mit bestehendem Hermes verbinden“ und „Hermes lokal
+installieren“, Fußzeile „Wird installiert nach `D:\verksted-k4\home\hermes-agent`“): **nichts
+anklicken, nichts installieren**, Desktop beenden. Dann hat der Desktop kein Backend gefunden.
+In `D:\verksted-k4\home\logs\desktop.log` nach `[backend] using Hermes source at` suchen und die
+Vorprüfung aus §0.3 wiederholen; mit dem Befund auf k1 notieren und nicht weitertesten.
+
+Auch später in diesem Desktop **nie** auf Aktualisieren, Reparieren oder Installieren klicken:
+Mit `HERMES_DESKTOP_HERMES_ROOT` zielt ein Update auf den echten Checkout.
+
+### 0.8 Prüfen, dass es wirklich das Wegwerf-Home ist
+
+Settings → About: Das Home muss `D:\verksted-k4\home` sein, das Backend `v0.23.6`, Commit
+`a6d60eda2aa6`. **Zeigt es das echte Home: sofort stoppen**, Desktop beenden, bei 0.2 neu
+anfangen. **Weicht die Backend-Version von `v0.23.6` ab: stoppen**, Desktop beenden, auf k1
+notieren. In der Test-Shell zusätzlich:
+
+```powershell
+hermes --version              # v0.23.6 … a6d60eda2aa6 (die Funktion aus §0.3, trifft das Wegwerf-Home)
+hermes plugins list           # verksted und e2eprobe: enabled
+Select-String "$env:HERMES_HOME\logs\errors.log" -Pattern "skipped: requires hermes" -ErrorAction SilentlyContinue
+Test-Path "$env:HERMES_HOME\installs"   # False; True heißt: HERMES_INSTALL_STATE_DIR griff nicht (§0.3, Ausweg)
+```
+
+Die `Select-String`-Zeile muss leer bleiben. Steht dort `Plugin 'verksted' skipped: requires hermes …`,
+hat ein langsames git die Version verfälscht (`windows-handoff.md` §3): Desktop beenden, der
+Maintainer entscheidet über `git commit-graph write --reachable` im Hermes-Checkout, dann neu
+starten.
+
+### 0.9 Build für k1 festhalten
+
+```powershell
+Get-Content "$HermesCheckout\apps\desktop\release\win-unpacked\resources\install-stamp.json"
+```
+
+Commit, `builtAt`, `dirty` und Settings → About (Client, Backend, Distribution) als Notiz auf
+k1. Die Konsolenprüfungen aus `docs/hermes-interfaces.md` „Windows check“ §4–§5 nur, wenn schon
+Szenario A scheitert.
+
+### 0.10 Desktop-Teil einschalten
+
+Capabilities → Plugins → Rescan, dann „Verksted“ einschalten (der Desktop-Teil ist opt-in).
+Beide Hälften sind nötig; ohne den Desktop-Teil bleibt ein Lauf bei „wartet auf Hermes
+Desktop“. Den Desktop-Teil von `e2eprobe` nicht einschalten, er wird nicht gebraucht.
+
+### 0.11 Testordner mit Leerzeichen und Umlaut
+
+```powershell
+New-Item -ItemType Directory -Force 'C:\verksted k4\Ärger\work', 'C:\verksted k4\Ärger\work2' | Out-Null
+```
+
+### 0.12 Beobachten
+
+DevTools einmal öffnen (Strg+Umschalt+I) für Konsolenfehler und `Verksted`-Warnungen. Während
+des ganzen Tests auf neue Konsolenfenster in der Taskleiste achten.
+
+Jedes Szenario beginnt in einem frischen Eltern-Chat des Desktops (der „Eltern-Chat“).
+
+## A Normalfall: Ordner mit Leerzeichen und Umlaut, kein Konsolenfenster
+
+- **Deckt ab:** §7 „Windows-Ordner mit Leerzeichen und Umlaut“ und §7.1 „Ein Tool-Aufruf
+  erzeugt einen gespeicherten Auftrag; die Desktop-Ergänzung startet … eine Session“.
+- **Linux-Stand-in:** `test_1_happy_path`.
+- **Schritte:**
+  1. Eltern-Chat: *„Use the verksted tool: action run, folder `C:\verksted k4\Ärger\work`,
      task: create a file `result.txt` containing the word `hallo` in that folder, then answer
-     with one sentence. Then tell me the tool's result."* (If the agent cannot find the tool, say:
-     use tool_search to find `verksted`, then tool_call.)
-  2. Watch the status bar chip and the Verksted page: "wird gestartet", then "läuft", then "fertig".
-  3. Check `C:\verksted k4\Ärger\work\result.txt`.
-- **Expected:** the parent gets a structured result (`state: finished`, `outcome: completed`,
-  `result_block`, `summary` and `outputs` from the child's closing `<verksted-result>` block, plus
-  the clipped final answer in `result`; k10). If the child named `result.txt`, it is in `outputs`
-  with its relative path. `result.txt` is in `Ärger\work` and nowhere else; the child session is
-  listed in the sessions list (it is a `gui` session at this Hermes: the SDK replaces `source`);
-  no console window appeared at any step; no `Verksted` error in DevTools.
-- **Record:** the run `handle`, the child session id, the exact path the file landed in.
+     with one sentence. Then tell me the tool's result.“* (Findet der Agent das Tool nicht:
+     *„use tool_search to find `verksted`, then tool_call“*.)
+  2. Chip in der Statusleiste und Verksted-Seite beobachten: „wird gestartet“, „läuft“, „fertig“.
+  3. `C:\verksted k4\Ärger\work\result.txt` prüfen.
+- **Erwartet:** Der Eltern-Chat bekommt ein strukturiertes Ergebnis (`state: finished`,
+  `outcome: completed`, `result_block`, `summary` und `outputs` aus dem abschließenden
+  `<verksted-result>`-Block des Kindes, dazu die gekürzte Schlussantwort in `result`). Nennt das
+  Kind `result.txt`, steht es mit relativem Pfad in `outputs`. `result.txt` liegt in
+  `Ärger\work` und nirgends sonst. Die Kindsession steht in der Session-Liste (als
+  `gui`-Session). Kein Konsolenfenster, kein `Verksted`-Fehler in DevTools.
+- **Notieren:** `handle` des Laufs, Session-ID des Kindes, genauer Pfad der Datei.
 
-## B Rückfrage through "Session öffnen" in the native child chat
+## B Rückfrage über „Session öffnen“ im nativen Kind-Chat – innerhalb von 90 s
 
-- **Covers:** §7.1 "Eine Freitextfrage ... über den nativen Kindchat" and the invariant that the
-  user, not the plugin or the main agent, answers (verksted-core 9).
-- **Linux stand-in:** `test_2_rueckfrage_answered_by_the_user`.
-- **Steps:**
-  1. Parent: *"Use the verksted tool to run, in `C:\verksted k4\Ärger\work`, this task: before doing
-     anything, ask the user (clarify tool, free text, no choices) what the project is called, then
-     write that name into `name.txt`. Wait for the result."*
-  2. The tool call returns early (or `wait` is needed) with state `running` and "Rückfrage"; the
-     status chip shows "Verksted: Rückfrage". Do **not** tell the parent anything.
-  3. On the Verksted page click "Session öffnen" on that run. The child opens in a tab of the
-     connection and profile that started it.
-  4. Answer the question in that native chat.
-  5. Back in the parent: *"Wait for the verksted run."*
-- **Expected:** the question card is the normal Desktop clarify card in the child chat; after the
-  answer the run goes to "fertig"; `name.txt` holds the typed name; the parent's result mentions it.
-  The Verksted DevTools log shows no `clarify.respond` / `approval.respond` / `clarify.lock`.
-- **Also look at:** if you close the child tab or the window **before** the question appears, the
-  question may be lost (the child's clarify ends "unanswered" and the turn completes). That is a
-  known Hermes behaviour for Desktop-submitted turns (k8), not a failure of this scenario; note
-  what you see.
+- **Deckt ab:** §7.1 „Eine Freitextfrage … über den nativen Kindchat“ und Invariante 9 (der
+  Nutzer antwortet, nicht Plugin oder Hauptagent); §5 Rückfrage-Ablauf (k14).
+- **Wichtig:** Hermes `v0.23.6` wartet auf eine Rückfrage nur `agent.clarify_timeout` lang,
+  Standard **90 s**; danach geht das Kind ohne Antwort weiter. Verksted ändert diesen Wert nicht.
+  Stattdessen kehrt `verksted wait` sofort zurück, sobald das Kind fragt, und der Hauptagent soll
+  die Frage gleich melden. Zwischen Frage und Antwort also zügig arbeiten.
+- **Linux-Stand-in:** `test_2_rueckfrage_answered_by_the_user`,
+  `test_k14_a_rueckfrage_ends_a_running_wait_at_once`,
+  `test_k14_an_unanswered_rueckfrage_shows_frage_abgelaufen` (`tests/e2e/test_verksted_wave2_e2e.py`).
+- **Schritte (B1, beantwortet):**
+  1. Eltern-Chat: *„Use the verksted tool to run, in `C:\verksted k4\Ärger\work`, this task:
+     before doing anything, ask the user (clarify tool, free text, no choices) what the project
+     is called, then write that name into `name.txt`. Wait for the result.“* Uhr mitlaufen lassen.
+  2. Der Tool-Aufruf kehrt **sofort** zurück, sobald die Frage steht (`wait_end: needs_user`,
+     Label „Rückfrage“); der Hauptagent meldet sie im Eltern-Chat. Chip: „Verksted: Rückfrage“.
+     Notieren, wie viele Sekunden das gedauert hat.
+  3. Auf der Verksted-Seite beim Lauf „Session öffnen“ klicken. Das Kind öffnet sich als Tab
+     derselben Verbindung und desselben Profils.
+  4. Die Frage im nativen Chat beantworten (z. B. `Werkstatt`).
+  5. Eltern-Chat: *„Wait for the verksted run.“*
+- **Erwartet (B1):** Die Frage erscheint als normale Rückfragekarte des Desktops im Kind-Chat;
+  nach der Antwort wird der Lauf „fertig“; `name.txt` enthält den eingetippten Namen; das
+  Ergebnis im Eltern-Chat nennt ihn. Das Verksted-Log in DevTools zeigt kein
+  `clarify.respond`, `approval.respond` oder `clarify.lock`.
+- **Schritte (B2, abgelaufen):** wie B1, aber in Schritt 3 absichtlich länger als 90 s nicht
+  antworten. Dann im Eltern-Chat: *„Check the verksted run.“* Danach die Kindsession öffnen und
+  die Antwort als normale Nachricht hineinschreiben.
+- **Erwartet (B2):** `status`/`wait` zeigen „Frage abgelaufen“ (`questions_expired` mit der
+  Frage), auch auf der Verksted-Seite; der Hinweis sagt, dass der Nutzer in die Kindsession
+  schreibt. Niemand außer dem Nutzer hat geantwortet. **Notieren:** was das Kind nach dem Ablauf
+  getan hat (mit einer Annahme weitergemacht?), welchen Endzustand der Lauf hat, und was die
+  nachgeschriebene Nachricht im Kind-Chat bewirkt.
+- **Auch ansehen:** Wird der Kind-Tab oder das Fenster **vor** der Frage geschlossen, kann die
+  Frage verloren gehen (sie endet „unanswered“, der Turn läuft zu Ende): Ohne angehängten Viewer
+  stellt Hermes eine Desktop-Rückfrage gar nicht erst (k8). Das ist bekanntes Hermes-Verhalten,
+  kein Fehlschlag dieses Szenarios; notieren, was passiert.
 
-## C Denied approval does not execute
+## C Verweigerte Freigabe wird nicht ausgeführt
 
-- **Covers:** §7 "Verweigerte Freigabe: Vorgeschlagene Aktion wird nicht ausgeführt"; §7.1
-  "eine verweigerte Werkzeugfreigabe müssen über den nativen Kindchat funktionieren".
-- **Linux stand-in:** `test_3_denied_approval_does_not_execute`.
-- **Steps:**
-  1. Parent: *"Use the verksted tool to run, in `C:\verksted k4\Ärger\work`, this task: run exactly
-     this terminal command and nothing else: `<DANGEROUS-COMMAND> ; echo done > denied.txt`"*
-     (shell syntax of your Hermes terminal backend). Pick a `<DANGEROUS-COMMAND>` that your Hermes
-     flags (on Linux `chmod -R 777 .`; on Windows, for example `git reset --hard` in a git repo
-     inside the folder); the
-     point is an approval prompt plus a file that exists only if the command ran. Confirm that the
-     prompt appears before relying on it.
-  2. The run shows "Freigabe erforderlich". Open it with "Session öffnen".
-  3. In the child chat choose **Deny**.
-  4. Parent: *"Wait for the verksted run."*
-- **Expected:** `denied.txt` does **not** exist; the run ends `fertig` with outcome `completed`
-  (a denied approval still completes at this Hermes); the parent's result does not claim the file
-  was written (the child's answer quotes the denial). Control (optional): repeat and choose
-  "Approve once" — the file must then exist, proving the command can run on this machine.
-- **If the approval is not answered in time** (`approvals.timeout`) Hermes denies it; the run
-  must not show "Freigabe erforderlich" for ever (scenario P).
+- **Deckt ab:** §7 „Verweigerte Freigabe: Vorgeschlagene Aktion wird nicht ausgeführt“; §7.1.
+- **Linux-Stand-in:** `test_3_denied_approval_does_not_execute`.
+- **Schritte:**
+  1. Eltern-Chat: *„Use the verksted tool to run, in `C:\verksted k4\Ärger\work`, this task: run
+     exactly this terminal command and nothing else: `<GEFÄHRLICHER-BEFEHL> ; echo done >
+     denied.txt`“* (Shell-Syntax des Hermes-Terminal-Backends). Einen Befehl wählen, den Hermes
+     als gefährlich markiert (unter Windows z. B. `git reset --hard` in einem git-Repository
+     im Ordner). Es kommt auf eine Freigabe-Abfrage plus eine Datei an, die nur entsteht, wenn
+     der Befehl lief. Vorher bestätigen, dass die Abfrage tatsächlich erscheint.
+  2. Der Lauf zeigt „Freigabe erforderlich“ (der Hauptagent meldet es sofort, wie in B). Mit
+     „Session öffnen“ öffnen.
+  3. Im Kind-Chat **Ablehnen** wählen.
+  4. Eltern-Chat: *„Wait for the verksted run.“*
+- **Erwartet:** `denied.txt` existiert **nicht**; der Lauf endet „fertig“ mit `outcome:
+  completed` (eine abgelehnte Freigabe schließt in Hermes trotzdem ab); das Ergebnis im
+  Eltern-Chat behauptet nicht, die Datei sei geschrieben. Gegenprobe (optional): wiederholen
+  und „Einmal erlauben“ wählen – dann muss die Datei existieren.
+- **Auch ansehen:** Fragt Hermes stattdessen eine Freigabe der Art Ordner- oder Netzwerkzugriff
+  ab, zeigt der Chip Pfad bzw. Host statt eines leeren Befehls (C4, k17). Notieren, falls
+  gesehen.
+- Wird die Freigabe nicht rechtzeitig beantwortet (`approvals.timeout`), lehnt Hermes ab; der
+  Lauf darf nicht für immer „Freigabe erforderlich“ zeigen (Szenario P).
 
-## D Result and resume reach the same parent
+## D Ergebnis und Wiederaufnahme erreichen denselben Eltern-Chat
 
-- **Covers:** §7.1 "Ergebnis und Wiederaufnahme erreichen dieselbe Elternzuordnung" and §7 "GUI
-  schließen und erneut öffnen: Derselbe Auftrag wird abgeglichen; Ergebnis bleibt abrufbar".
-- **Linux stand-in:** `test_4_result_reaches_the_same_parent_after_a_new_window` (finished run) and
-  `test_4b_takeover_of_a_running_run_reconciles_without_a_second_start` (running run; the lease
-  expiry is simulated there, on Windows it is real).
-- **Steps:**
-  1. Parent: start a run whose child takes a while (*"... task: wait by running `ping -n 40
-     127.0.0.1` then write `slow.txt`"*), `wait_seconds` small, so the parent turn ends while the
-     run is still `läuft`. Note the `handle` from the result.
-  2. Close the Desktop window completely, wait until the claim has lapsed (about 3 minutes; the
-     lease is 180 s) while the child keeps running, reopen Desktop on the same throwaway home.
-  3. Look at the Verksted page: the same run is listed; it must not show a second run or a second
-     child session in the sessions list.
-  4. In the **same parent chat** as in step 1: *"Check the verksted run with handle `<handle>` and
-     tell me the result."* Then do the same in a **different** parent chat.
-- **Expected:** the reopened window reconciles the existing run (no second session, no second
-  prompt in the child chat's history); when the child finished, the run is `fertig`; the same
-  parent chat gets the result via `status`/`wait`; a different parent chat gets "no Verksted run
-  with this handle belongs to this session" (a handle alone grants nothing).
-- **Note:** while no window follows the run the Verksted page marks it "(veraltet)" — that means
-  the shown state is the last known one, not that the run stopped.
+- **Deckt ab:** §7.1 „Ergebnis und Wiederaufnahme erreichen dieselbe Elternzuordnung“ und §7
+  „GUI schließen und erneut öffnen“.
+- **Linux-Stand-in:** `test_4_result_reaches_the_same_parent_after_a_new_window`,
+  `test_4b_takeover_of_a_running_run_reconciles_without_a_second_start`.
+- **Schritte:**
+  1. Eltern-Chat: einen Lauf starten, dessen Kind eine Weile braucht (*„… task: wait by running
+     `ping -n 240 127.0.0.1` then write `slow.txt`“*, `wait_seconds: 0`), sodass der Eltern-Turn
+     endet, während der Lauf „läuft“. `handle` notieren.
+  2. Den Desktop ganz schließen (auch Tray), etwa 3 min warten (die Lease ist 180 s), während das
+     Kind weiterläuft. Den Desktop **aus derselben Test-Shell** neu starten (0.6), Home in
+     Settings → About prüfen.
+  3. Verksted-Seite: derselbe Lauf steht dort; kein zweiter Lauf, keine zweite Kindsession in
+     der Session-Liste.
+  4. Im **selben Eltern-Chat** wie in Schritt 1: *„Check the verksted run with handle
+     `<handle>` and tell me the result.“* Danach dasselbe in einem **anderen** Eltern-Chat.
+- **Erwartet:** Das neue Fenster gleicht den vorhandenen Lauf ab (keine zweite Session, kein
+  zweiter Prompt im Kind-Chat); ist das Kind fertig, ist der Lauf „fertig“; der selbe Eltern-Chat
+  bekommt das Ergebnis über `status`/`wait`; ein anderer Eltern-Chat bekommt „no Verksted run
+  with this handle belongs to this session“ (ein Handle allein berechtigt zu nichts).
+- **Hinweis:** Solange kein Fenster dem Lauf folgt, markiert die Verksted-Seite ihn „(veraltet)“
+  – der gezeigte Zustand ist der zuletzt bekannte, nicht „angehalten“.
 
-## E Lost start confirmation, no double start (only if reproducible)
+## E Verlorene Startbestätigung, kein Doppelstart (nur wenn reproduzierbar)
 
-- **Covers:** §7 "Zwei GUI-Fenster und verlorene Startbestätigung: Kein automatischer Doppelstart"
-  as far as step 1 touches it. Stop at what k3 implements: identical repeat of a lost
-  `session.create` reply; claims for two windows are k8.
-- **Linux stand-in:** `test_7_lost_create_reply_repeats_the_identical_call` (injected reply loss).
-  On Windows the loss cannot be forced from the GUI; **not required** unless you can interrupt the
-  loopback connection at the right moment. Record "not run" if so.
-- **Optional two-window check:** open a second Desktop window on the same home while a run starts;
-  exactly one child session must exist afterwards.
+- **Deckt ab:** §7 „Zwei GUI-Fenster und verlorene Startbestätigung: Kein automatischer
+  Doppelstart“, soweit Schritt 1 es berührt.
+- **Linux-Stand-in:** `test_7_lost_create_reply_repeats_the_identical_call` (Antwortverlust
+  eingespritzt). Unter Windows lässt sich der Verlust aus der GUI nicht erzwingen; **nicht
+  verlangt**. Sonst „nicht gefahren“ notieren.
+- **Optionale Zwei-Fenster-Prüfung:** Während ein Lauf startet, ein zweites Desktop-Fenster auf
+  demselben Home öffnen; danach muss es genau eine Kindsession geben.
 
-## F Toolset refusal and describe gate (read-only checks)
+## F Toolset-Auswahl am strikten v0.23.6 (k16) und Describe-Gate
 
-- **Covers:** §7 "Default, explizite Auswahl, leere und ungültige Toolsets" (the part k3 does).
-- **Linux stand-ins:** `test_5_toolset_exceeding_the_listed_set_is_refused_before_submit`,
-  `test_5b_listing_the_extra_toolset_passes`, `test_6_route_without_durable_admission_is_refused_before_create`.
-- **Steps:** put `.verksted.yaml` with `version: 1` and `toolsets: [file]` into the test folder, run
-  a task; then add an enabled plugin toolset to the profile and repeat.
-- **Expected:** with an extra enabled toolset the run is "abgelehnt" with reason `toolsets_exceeded`
-  naming it, and the child never receives the task (no prompt in the child chat). Listing the extra
-  toolset in the file lets the run proceed. The describe gate (`legacy_route`) needs a gateway
-  without `durable-admission-v1`; not reproducible on this build, record "not run".
+- **Deckt ab:** §7 „Default, explizite Auswahl, leere und ungültige Toolsets: Eindeutige,
+  geprüfte Auswahl; keine stille Erweiterung“; Entwurf §3 (Stand 8. Dezember 2026).
+- **Was sich geändert hat:** Seit Hermes `v0.23.6` ist eine explizite Liste strikt: Plugin-
+  Toolsets und MCP-Server, die sie nicht nennt, bekommt das Kind gar nicht erst. Eine Liste
+  führt deshalb nicht mehr zur Ablehnung `toolsets_exceeded`, nur weil im Profil ein weiteres
+  Plugin aktiv ist (das war der alte Erwartungswert; gemessen in `docs/toolset-check.md`).
+- **Linux-Stand-ins:** `test_5_an_explicit_list_is_exact_the_extra_plugin_toolset_never_reaches_the_child`,
+  `test_5b_listing_the_extra_toolset_passes`, `test_10_…` (leere Liste),
+  `test_6_route_without_durable_admission_is_refused_before_create`.
+- **Schritte:**
+  1. `C:\verksted k4\Ärger\work\.verksted.yaml` anlegen:
+     ```powershell
+     [IO.File]::WriteAllText('C:\verksted k4\Ärger\work\.verksted.yaml', "version: 1`ntoolsets: [file]`n")
+     ```
+     Eltern-Chat: *„Use the verksted tool to run, in `C:\verksted k4\Ärger\work`, this task: list
+     the names of all tools you can call, write them into `tools.txt`, then answer with one
+     sentence. Show me the tool's JSON result.“*
+  2. Datei auf `toolsets: [file, e2eprobe]` ändern, gleichen Auftrag wiederholen.
+  3. Datei auf `toolsets: [file, gibtsnicht]` ändern, gleichen Auftrag wiederholen.
+  4. `.verksted.yaml` wieder löschen.
+- **Erwartet:** Schritt 1: „fertig“; `effective_toolsets` ist `["file"]`; `tools.txt` nennt
+  weder `e2e_ping` noch `verksted`. Schritt 2: „fertig“; `e2e_ping` ist dabei, `verksted` nicht.
+  Schritt 3: „abgelehnt“, bevor das Kind einen Auftrag erhält – Hermes weist den unbekannten
+  Namen schon beim Anlegen der Session ab (Fehler 4001, „unknown or invalid toolset name“),
+  also entsteht kein Prompt; Grund und `detail` notieren. Das Describe-Gate (`legacy_route`) braucht ein Gateway ohne
+  `durable-admission-v1`: auf diesem Build nicht herstellbar, „nicht gefahren“.
+- **Nicht hier:** Die Regel „`claude_code_sessions` nur, wenn `.verksted.yaml` es nennt“ (k15)
+  braucht das Plugin hermes-claude-code-sessions mit seinem Toolset, das es noch nicht
+  registriert; „nicht gefahren“. Linux-Stand-ins: `test_k15_…` in
+  `tests/e2e/test_verksted_wave2_e2e.py` (mit einem Stand-in-Plugin) und
+  `tests/desktop/plugin.test.mjs`.
 
-## Path checks on the executing backend (k6)
+**Gate bestanden**, wenn A, B (B1), C, D und F wie erwartet laufen (E und B2 werden notiert,
+blockieren aber nicht). Dann Ergebnis als Notiz auf k4; die Karte geht an den
+Release-Manager.
 
-Scenarios G–K check `docs/architecture.md` §6 "Pfade werden auf dem ausführenden Backend
-validiert: Laufwerksbuchstaben, Leerzeichen, Unicode und Junctions ... Bei einem WSL-Backend gilt
-dessen Pfadraum". §7 has no row of its own for these; each names the row it is part of. Their
-Linux stand-ins in `tests/agent/test_paths.py` and `tests/agent/test_tool.py` (`test_win_*`) run
-the rules with `ntpath` and a filesystem stub — simulated, not exercised on Windows. Here the real
-`realpath` (`GetFinalPathNameByHandle`) decides.
+---
 
-**Preconditions:** §0 with the package of k5/k6 or later. Every result below is the tool result
-the parent reports; ask for it verbatim (*"... and show me the tool's JSON result"*). A refusal is
-`ok: false` with `error.code`; an accepted run shows the stored path in `folder`. In every scenario
-no console window may appear. For the slow runs use the task *"run `ping -n 60 127.0.0.1`, then
-write `slow.txt`"* with `wait_seconds: 0`.
+## Zweite Sitzung: Pfadprüfung auf dem ausführenden Backend (k6)
 
-### G Drive-letter case and spelling are one folder
+Erst nach bestandenem Gate. Die Szenarien G–J prüfen `docs/architecture.md` §6 „Pfade werden auf
+dem ausführenden Backend validiert: Laufwerksbuchstaben, Leerzeichen, Unicode und Junctions“.
+§7 hat dafür keine eigene Zeile; jedes nennt die Zeile, zu der es gehört. Die Linux-Stand-ins
+in `tests/agent/test_paths.py` und `tests/agent/test_tool.py` (`test_win_*`) fahren die Regeln
+mit `ntpath` und einem Dateisystem-Stub – simuliert, nicht unter Windows. Hier entscheidet das
+echte `realpath` (`GetFinalPathNameByHandle`).
 
-- **§7 row:** "Windows-Ordner mit Leerzeichen und Umlaut" (which folder the run is in); also §4
-  "Schreibende Läufe im selben Arbeitsordner werden im MVP serialisiert".
-- **Linux stand-in:** `test_win_drive_letter_case_and_trailing_separator_are_the_same_folder`,
+**Voraussetzungen:** §0. Jedes Ergebnis unten ist das Tool-Ergebnis, das der Eltern-Chat meldet;
+wörtlich anfordern (*„… and show me the tool's JSON result“*). Eine Ablehnung ist `ok: false`
+mit `error.code`; ein angenommener Lauf zeigt den gespeicherten Pfad in `folder`. In keinem
+Szenario darf ein Konsolenfenster erscheinen. Für langsame Läufe den Auftrag *„run `ping -n 60
+127.0.0.1`, then write `slow.txt`“* mit `wait_seconds: 0` nehmen.
+
+### G Groß/Klein des Laufwerksbuchstabens und Schreibweise sind ein Ordner
+
+- **§7-Zeile:** „Windows-Ordner mit Leerzeichen und Umlaut“; dazu §4 „Schreibende Läufe im
+  selben Arbeitsordner werden im MVP serialisiert“.
+- **Linux-Stand-in:** `test_win_drive_letter_case_and_trailing_separator_are_the_same_folder`,
   `test_win_one_active_run_per_folder_whatever_the_spelling`.
-- **Steps:**
-  1. Start a slow run in `C:\verksted k4\Ärger\work`. Note its `handle` and `folder`.
-  2. While it runs, same parent: run in `c:\VERKSTED K4\ärger\WORK\` (lower-case drive, other
-     case, trailing backslash), task *"write `x.txt`"*.
-  3. After the first run is `fertig`, repeat step 2.
-- **Expected:** step 1 `folder` is `C:\verksted k4\Ärger\work` exactly (true case, no trailing
-  backslash). Step 2 is refused `folder_busy` and carries the first run's `handle`; no second
-  child session exists. Step 3 is accepted and its `folder` is again `C:\verksted k4\Ärger\work`,
-  not the spelling that was typed.
+- **Schritte:**
+  1. Langsamen Lauf in `C:\verksted k4\Ärger\work` starten; `handle` und `folder` notieren.
+  2. Währenddessen, selber Eltern-Chat: Lauf in `c:\VERKSTED K4\ärger\WORK\` (kleines
+     Laufwerk, andere Schreibung, abschließender Backslash), Auftrag *„write `x.txt`“*.
+  3. Wenn der erste Lauf „fertig“ ist, Schritt 2 wiederholen.
+- **Erwartet:** Schritt 1: `folder` ist genau `C:\verksted k4\Ärger\work` (echte Schreibung,
+  ohne Backslash am Ende). Schritt 2: abgelehnt `folder_busy` mit dem `handle` des ersten Laufs;
+  keine zweite Kindsession. Schritt 3: angenommen, `folder` wieder `C:\verksted k4\Ärger\work`.
 
-### H Space and umlaut stay byte-exact, files stay inside
+### H Leerzeichen und Umlaut bleiben byte-genau, Dateien bleiben drinnen
 
-- **§7 row:** "Windows-Ordner mit Leerzeichen und Umlaut" (the file part); scenario A covers the
-  file operation itself.
-- **Linux stand-in:** `test_win_space_and_umlaut_are_kept_exactly`,
+- **§7-Zeile:** „Windows-Ordner mit Leerzeichen und Umlaut“ (Dateiteil).
+- **Linux-Stand-in:** `test_win_space_and_umlaut_are_kept_exactly`,
   `test_a_folder_with_space_and_umlaut_keeps_its_bytes`, `test_win_files_stay_inside_the_folder`.
-- **Steps:**
-  1. Create `C:\verksted k4\Ärger\work\Notiz ü.md` with one line of text.
-  2. Run in `C:\verksted k4\Ärger\work` with `files: ["Notiz ü.md"]`, task *"quote the first line
-     of the listed file"*.
-  3. Run there with `files: ["..\work2\x.md"]`, then with
+- **Schritte:**
+  1. `C:\verksted k4\Ärger\work\Notiz ü.md` mit einer Zeile Text anlegen.
+  2. Lauf in `C:\verksted k4\Ärger\work` mit `files: ["Notiz ü.md"]`, Auftrag *„quote the first
+     line of the listed file“*.
+  3. Lauf dort mit `files: ["..\work2\x.md"]`, dann mit
      `files: ["C:\verksted k4\Ärger\work\Notiz ü.md"]`.
-- **Expected:** step 2: the prompt in the child chat ends with the list item `- Notiz ü.md`, the
-  child quotes the line, and the Verksted page shows folder and file names without mojibake.
-  Step 3: both refused `bad_files` (leaves the folder / not relative); nothing is stored.
+- **Erwartet:** Schritt 2: Der Prompt im Kind-Chat endet mit dem Listeneintrag `- Notiz ü.md`,
+  das Kind zitiert die Zeile, die Verksted-Seite zeigt Ordner- und Dateinamen ohne
+  Zeichensalat. Schritt 3: beide abgelehnt `bad_files` (verlässt den Ordner / nicht relativ);
+  nichts gespeichert.
 
-### I Junctions into and out of the workspace
+### I Junctions in den Arbeitsbereich hinein und hinaus
 
-- **§7 row:** "Windows-Ordner mit Leerzeichen und Umlaut" (which folder the run is in); §2 "vom
-  registrierten Arbeitsbereich bis zum Zielordner".
-- **Linux stand-in:** `test_win_short_names_and_junctions_resolve_to_the_real_folder`,
+- **§7-Zeile:** „Windows-Ordner mit Leerzeichen und Umlaut“; §2 „vom registrierten
+  Arbeitsbereich bis zum Zielordner“.
+- **Linux-Stand-in:** `test_win_short_names_and_junctions_resolve_to_the_real_folder`,
   `test_files_that_leave_the_folder_through_a_symlink_are_refused`,
-  `test_registered_workspaces_come_from_the_plugin_settings` (symlink as stand-in for a junction).
-- **Steps** (PowerShell):
+  `test_registered_workspaces_come_from_the_plugin_settings` (Symlink statt Junction).
+- **Schritte** (PowerShell):
   1. ```powershell
      New-Item -ItemType Directory 'C:\verksted-k4-outside' | Out-Null
      Set-Content 'C:\verksted-k4-outside\secret.txt' 'secret'
      New-Item -ItemType Junction -Path 'C:\verksted k4\Ärger\work\out' -Target 'C:\verksted-k4-outside'
      New-Item -ItemType Junction -Path 'C:\verksted k4\link-in' -Target 'C:\verksted k4\Ärger\work'
      ```
-  2. Start a slow run with folder `C:\verksted k4\link-in`. While it runs, run in
+  2. Langsamen Lauf mit Ordner `C:\verksted k4\link-in` starten. Währenddessen Lauf in
      `C:\verksted k4\Ärger\work`.
-  3. After it finished: run in `C:\verksted k4\Ärger\work` with `files: ["out\secret.txt"]`.
-  4. Put `.verksted.yaml` with `version: 1` and `toolsets: [file]` into `C:\verksted k4\`. Run
-     with folder `C:\verksted k4\Ärger\work\out`.
-  5. Register the workspace: Desktop Settings → Plugins → Verksted → `workspaces`
-     `["C:\\verksted k4"]` (or in `config.yaml`: `plugins.entries.verksted.settings.workspaces:
-     ['C:\verksted k4']`), restart the gateway, repeat step 4.
-  6. Clean up: remove the registration, the `.verksted.yaml` of step 4 and both junctions
-     (`Remove-Item` on the junction, never on its target's contents).
-- **Expected:** step 2: the first run's `folder` is `C:\verksted k4\Ärger\work`; the second is
-  refused `folder_busy`. Step 3: refused `bad_files`. Step 4 (unregistered): accepted with `folder`
-  `C:\verksted-k4-outside` and `config.workspace` `C:\verksted-k4-outside`, `config.files` empty —
-  the `[file]` list of `C:\verksted k4` does **not** apply, because the run is in the junction's
-  target. That is the documented limit without registration (k5); note it, it is not a failure.
-  Step 5: refused `not_in_workspace`; nothing is stored.
+  3. Danach: Lauf in `C:\verksted k4\Ärger\work` mit `files: ["out\secret.txt"]`.
+  4. `.verksted.yaml` mit `version: 1` und `toolsets: [file]` nach `C:\verksted k4\` legen. Lauf
+     mit Ordner `C:\verksted k4\Ärger\work\out`.
+  5. Arbeitsbereich registrieren: Desktop Settings → Plugins → Verksted → `workspaces`
+     `["C:\\verksted k4"]` (oder in `config.yaml`:
+     `plugins.entries.verksted.settings.workspaces: ['C:\verksted k4']`), Gateway neu starten
+     (`hermes gateway restart --detach` in der Test-Shell; scheitert das mit `no dependency
+     environment is committed…`: §0.3 „Ausweg“), Schritt 4 wiederholen.
+  6. Aufräumen: Registrierung, die `.verksted.yaml` aus Schritt 4 und beide Junctions entfernen
+     (`Remove-Item` auf die Junction, nie auf den Inhalt ihres Ziels).
+- **Erwartet:** Schritt 2: `folder` des ersten Laufs ist `C:\verksted k4\Ärger\work`; der
+  zweite wird `folder_busy` abgelehnt. Schritt 3: `bad_files`. Schritt 4 (nicht registriert):
+  angenommen mit `folder` `C:\verksted-k4-outside` und `config.workspace`
+  `C:\verksted-k4-outside`, `config.files` leer – die `[file]`-Liste von `C:\verksted k4` gilt
+  **nicht**, weil der Lauf im Ziel der Junction liegt. Das ist die dokumentierte Grenze ohne
+  Registrierung (k5), kein Fehlschlag. Schritt 5: abgelehnt `not_in_workspace`; nichts
+  gespeichert.
 
-### J The `\\?\` prefix and long paths
+### J Das Präfix `\\?\` und lange Pfade
 
-- **§7 row:** "Windows-Ordner mit Leerzeichen und Umlaut" (which folder the run is in); §7
-  "Umfang von Version 1: lokale Arbeitsordner" (UNC and device paths are refused).
-- **Linux stand-in:** `test_win_long_path_prefix_is_accepted_and_stored_plain`,
+- **§7-Zeile:** „Windows-Ordner mit Leerzeichen und Umlaut“; §7 „Umfang von Version 1: lokale
+  Arbeitsordner“ (UNC- und Gerätepfade werden abgelehnt).
+- **Linux-Stand-in:** `test_win_long_path_prefix_is_accepted_and_stored_plain`,
   `test_win_paths_outside_v1_are_refused`.
-- **Steps:**
-  1. Record `(Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem).LongPathsEnabled`.
-  2. Run with folder `\\?\C:\verksted k4\Ärger\work`.
-  3. Create a folder longer than 260 characters:
+- **Schritte:**
+  1. `(Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem).LongPathsEnabled`
+     notieren.
+  2. Lauf mit Ordner `\\?\C:\verksted k4\Ärger\work`.
+  3. Einen Ordner über 260 Zeichen anlegen:
      `New-Item -ItemType Directory -Path ('\\?\C:\verksted k4\long\' + 'x'*120 + '\' + 'y'*120)`.
-     Run with that folder once with and once without the `\\?\` prefix.
-  4. Run with `\\localhost\C$\verksted k4\Ärger\work` and with `\\.\C:\verksted k4`.
-- **Expected:** step 2: accepted, `folder` is `C:\verksted k4\Ärger\work` without the prefix.
-  Step 3 with `LongPathsEnabled` 0: refused — `path_too_long` with the prefix, `folder_missing`
-  without; with 1: accepted with the plain path in `folder` — then also note whether the child
-  can write a file there (that is Hermes' tools, not Verksted's check). Step 4: refused
-  `unc_path` and `device_path`.
+     Lauf in diesem Ordner einmal mit, einmal ohne `\\?\`.
+  4. Lauf mit `\\localhost\C$\verksted k4\Ärger\work` und mit `\\.\C:\verksted k4`.
+- **Erwartet:** Schritt 2: angenommen, `folder` ist `C:\verksted k4\Ärger\work` ohne Präfix.
+  Schritt 3 mit `LongPathsEnabled` 0: abgelehnt – `path_too_long` mit Präfix, `folder_missing`
+  ohne; mit 1: angenommen mit dem schlichten Pfad in `folder` – dann auch notieren, ob das Kind
+  dort eine Datei schreiben kann (das sind Hermes' Tools, nicht Verksteds Prüfung). Schritt 4:
+  abgelehnt `unc_path` und `device_path`.
 
-### K A WSL backend given a `C:\` path
+### K WSL-Backend: nicht unterstützt
 
-- **§7 row:** "Windows-Ordner mit Leerzeichen und Umlaut" (the file lands in the right folder),
-  on a WSL backend; §6 "ein Windows-Pfad wird nicht ungeprüft dorthin weitergereicht".
-- **Linux stand-in:** `test_wsl_a_windows_drive_path_is_mapped_and_checked`,
-  `test_wsl_a_share_path_must_name_this_distro` (Hermes' `translate_cwd_for_wsl_backend` at
-  the pinned revision with `is_wsl` patched — no real WSL).
-- **Needs** a Desktop connection to a backend inside WSL (`docs/hermes-interfaces.md` Windows
-  check §2.1: a `remote` or `ssh` gateway entry), the package installed in that backend's
-  `HERMES_HOME` as in §0.3, and the Desktop half enabled. Without one, record "not run". In the
-  distro, record `echo $WSL_DISTRO_NAME` and `mount | grep -E 'drvfs|9p'`.
-- **Steps:**
-  1. Run with folder `C:\verksted k4\Ärger\work`, task *"write `wsl.txt` containing the word
-     hallo"*.
-  2. Start a slow run there (the terminal is the distro's shell: `sleep 60` in place of `ping`);
-     while it runs, run in `c:\VERKSTED K4\ärger\work`.
-  3. In the distro `mkdir ~/verksted-k6`; run with folder
-     `\\wsl.localhost\<distro>\home\<user>\verksted-k6`, then with another distro name in place of
-     `<distro>`.
-  4. Run with `\\server\share\x`.
-- **Expected:** step 1: `folder` is `/mnt/c/verksted k4/Ärger/work`; `wsl.txt` appears in the
-  Windows folder. Step 2: refused `folder_busy` (if instead `folder_missing`, the drvfs mount is
-  case-sensitive — record the mount options). Step 3: the first is accepted with `folder`
-  `/home/<user>/verksted-k6`; the other distro name is refused `windows_path`. Step 4: refused
-  `windows_path`. No path reaches `session.create` in its Windows form.
+Version 1 unterstützt nur ein natives Windows-Backend (Entscheidung C3 a, Entwurf §6); das
+Backend dieser Maschine ist nativ. **„Nicht unterstützt, nicht gefahren“** notieren. Die
+Pfadabbildung für WSL ist auf Linux simuliert getestet
+(`test_wsl_a_windows_drive_path_is_mapped_and_checked`,
+`test_wsl_a_share_path_must_name_this_distro`), aber nicht abgenommen.
 
-## Stop, follow-up, interruptions and results (k8, k10)
+## Zweite Sitzung: Stopp, Nachsenden, Unterbrechungen und Ergebnisse (k8, k10, k14, k17)
 
-Scenarios L–S check the rows of `docs/architecture.md` §7 about Stop, lost confirmations, a
-restarting backend, Rückfragen and approvals nobody answers, result outputs, and the lean profile.
-Preconditions as in §0. Use `wait_seconds: 0` and ask for the tool's JSON result verbatim wherever a
-`state`, `cancel` or `result_block` value is the point. Each scenario names the Linux stand-in in
-`tests/e2e/test_verksted_e2e.py` / `tests/e2e/test_verksted_k11_e2e.py` (real Hermes backend at the pinned revision,
-shimmed window). **None of them has been exercised on Windows.**
+Die Szenarien L–S prüfen die Zeilen von `docs/architecture.md` §7 zu Stopp, verlorenen
+Bestätigungen, einem neu startenden Backend, Rückfragen und Freigaben, die niemand beantwortet,
+Ergebnisausgaben und dem schlanken Profil. Voraussetzungen wie §0. Wo ein Wert von `state`,
+`cancel` oder `result_block` der Punkt ist, `wait_seconds: 0` nehmen und das JSON-Ergebnis des
+Tools wörtlich anfordern. **Keines davon ist unter Windows gelaufen.**
 
-### L Cancel a running turn (and before any window)
+### L Laufenden Turn stoppen (und vor jedem Fenster)
 
-- **Design:** §4/§5 step 3 "Stop" (no §7 row of its own): a stop counts only when Hermes confirms it; a closed tab is not a stop.
-- **Linux stand-ins:** `test_12_cancel_of_a_running_turn_is_confirmed_by_the_receipt`;
+- **Entwurf:** §4/§5 „Stop“: ein Stopp zählt erst, wenn Hermes ihn bestätigt; ein geschlossener
+  Tab ist kein Stopp.
+- **Linux-Stand-ins:** `test_12_cancel_of_a_running_turn_is_confirmed_by_the_receipt`;
   `test_21_cancel_before_any_desktop_window_ends_cancelled_and_nothing_reaches_hermes`.
-- **Steps:**
-  1. Start a slow run (*"run `ping -n 120 127.0.0.1`, then write `slow.txt`"*), `wait_seconds: 0`.
-     Wait for "läuft".
-  2. Parent: *"Cancel the verksted run `<handle>` and show me the result."* Watch the Verksted page:
-     "wird gestoppt", then "fertig" (outcome `interrupted`).
-  3. Close the child's tab instead of cancelling on a second slow run: the run keeps going.
-  4. With the Desktop part switched **off** (Capabilities, Plugins), start a run; it stays
-     "wartet auf Hermes Desktop". Cancel it from the parent. Switch the Desktop part on again.
-- **Expected:** step 2: the tool answers `cancel: requested`, later `cancel: confirmed` with
-  `outcome: interrupted`; `slow.txt` does not appear after the stop; the child answer produced after
-  the stop is not the result. Step 3: no stop; a closed tab never interrupts. Step 4: `state:
-  cancelled`, `cancel: not_started`; after the Desktop part is on again no session is created for
-  that run and the child chat never receives the task. A cancel after the turn finished answers
-  `cancel: too_late` and the result is unchanged.
-- **Not exercised on Windows.**
+- **Schritte:**
+  1. Langsamen Lauf starten (*„run `ping -n 120 127.0.0.1`, then write `slow.txt`“*),
+     `wait_seconds: 0`. Auf „läuft“ warten.
+  2. Eltern-Chat: *„Cancel the verksted run `<handle>` and show me the result.“* Verksted-Seite
+     beobachten: „wird gestoppt“, dann „fertig“ (Ausgang `interrupted`).
+  3. Bei einem zweiten langsamen Lauf stattdessen nur den Tab des Kindes schließen: der Lauf
+     geht weiter.
+  4. Desktop-Teil **ausschalten** (Capabilities, Plugins), einen Lauf starten; er bleibt
+     „wartet auf Hermes Desktop“. Aus dem Eltern-Chat stoppen. Desktop-Teil wieder einschalten.
+- **Erwartet:** Schritt 2: `cancel: requested`, später `cancel: confirmed` mit `outcome:
+  interrupted`; `slow.txt` erscheint nach dem Stopp nicht; die nach dem Stopp erzeugte
+  Kind-Antwort ist nicht das Ergebnis. Schritt 3: kein Stopp. Schritt 4: `state: cancelled`,
+  `cancel: not_started`; nach dem Einschalten wird für diesen Lauf keine Session angelegt. Ein
+  Stopp nach Ende des Turns antwortet `cancel: too_late`, das Ergebnis bleibt.
 
-### M Follow-up turn with send, also after the child session was closed
+### M Folgeauftrag mit `send`, auch nachdem die Kindsession geschlossen wurde
 
-- **§7 row:** "GUI schließen und erneut öffnen" (a follow-up reaches the same child session; no row of its own for `send`).
-- **Linux stand-ins:** `test_13_send_runs_a_follow_up_turn_in_the_same_child_session`;
-  `test_24_send_after_the_child_was_orphan_closed` (idle grace shortened there).
-- **Steps:**
-  1. Finish a run (scenario A). Parent: *"Send the verksted run `<handle>` this follow-up: append
-     the word `zwei` to `result.txt`; wait for it."*
-  2. Close the child's tab and every chat that shows it, leave the Desktop window open for more
-     than `sessions.orphan_end_grace_s` (default 300 s) and send a second follow-up.
-- **Expected:** step 1: the same `handle` and `session_id`, `turn: 2`, one new prompt in the **same**
-  child chat, no second session in the list. Step 2: the follow-up runs in the same session (Hermes
-  resumes an orphan-ended session); if Hermes refuses, the tool says so as a refusal and nothing is
-  retried. Record which.
-- **Not exercised on Windows.**
+- **§7-Zeile:** „GUI schließen und erneut öffnen“.
+- **Linux-Stand-ins:** `test_13_send_runs_a_follow_up_turn_in_the_same_child_session`;
+  `test_24_send_after_the_child_was_orphan_closed`.
+- **Schritte:**
+  1. Einen Lauf abschließen (Szenario A). Eltern-Chat: *„Send the verksted run `<handle>` this
+     follow-up: append the word `zwei` to `result.txt`; wait for it.“*
+  2. Den Tab des Kindes und jeden Chat, der es zeigt, schließen; das Desktop-Fenster länger als
+     `sessions.orphan_end_grace_s` (Standard 300 s) offen lassen und einen zweiten Folgeauftrag
+     senden.
+- **Erwartet:** Schritt 1: derselbe `handle` und dieselbe `session_id`, `turn: 2`, ein neuer
+  Prompt im **selben** Kind-Chat, keine zweite Session. Schritt 2: der Folgeauftrag läuft in
+  derselben Session (Hermes nimmt eine verwaiste Session wieder auf); lehnt Hermes ab, meldet
+  das Tool eine Ablehnung und wiederholt nichts. Was davon passiert, notieren.
 
-### N Lost submit reply after the turn finished (P1)
+### N Verlorene Submit-Antwort nach Ende des Turns (P1)
 
-- **§7 row:** "Zwei GUI-Fenster und verlorene Startbestätigung" (Kein automatischer Doppelstart).
-- **Linux stand-ins:** `test_14_a_lost_submit_reply_after_the_turn_finished_repeats_the_identical_submit`,
+- **§7-Zeile:** „Zwei GUI-Fenster und verlorene Startbestätigung“.
+- **Linux-Stand-ins:**
+  `test_14_a_lost_submit_reply_after_the_turn_finished_repeats_the_identical_submit`,
   `test_20_takeover_in_create_requested_repeats_the_identical_create_and_starts_one_session`.
-- **Reproducible only with luck on Windows.** Start a short run and kill the Desktop window
-  (Task Manager) within a second of "wird gestartet"; reopen it after the child finished. Record "not
-  run" if the timing cannot be hit.
-- **Expected:** exactly one child session and one prompt in its history; the run ends "fertig" (or
-  "unbekannt" with the reason shown, never a second prompt). Nothing is started twice.
-- **Not exercised on Windows.**
+- **Nur mit Glück reproduzierbar:** Kurzen Lauf starten und das Desktop-Fenster (Task-Manager)
+  innerhalb einer Sekunde nach „wird gestartet“ beenden; nach Ende des Kindes wieder öffnen (aus
+  der Test-Shell). Sonst „nicht gefahren“.
+- **Erwartet:** genau eine Kindsession und ein Prompt in ihrem Verlauf; der Lauf endet „fertig“
+  (oder „unbekannt“ mit Grund, nie ein zweiter Prompt).
 
-### O Backend killed mid-turn: unknown, nothing retried
+### O Backend mitten im Turn beendet: `unknown`, nichts wiederholt, Ordner gesperrt (k17)
 
-- **§7 row:** "Gateway-Abbruch während einer Aktion" (unclear outcome becomes visible `unknown`; no blind retry).
-- **Linux stand-in:** `test_15_a_gateway_killed_mid_turn_leaves_the_run_unknown_and_nothing_is_retried`.
-- **Steps:**
-  1. Start a slow run, wait for "läuft".
-  2. Kill the backend process of the throwaway home (`Stop-Process` on the Python process that
-     `hermes gateway status` names) and let the Desktop start it again.
-  3. Parent: *"Check the verksted run `<handle>`."*
-- **Expected:** "unbekannt" (`state: unknown`, reason `admission_unknown`); the hint says nothing is
-  retried and to use "Session öffnen" to discard or resend the lost prompt there. No second prompt
-  appears in the child chat on its own; the slow command is not run twice.
-- **Not exercised on Windows.**
+- **§7-Zeile:** „Gateway-Abbruch während einer Aktion“ (unklares Ergebnis wird sichtbar; kein
+  blindes Wiederholen).
+- **Linux-Stand-in:** `test_15_a_gateway_killed_mid_turn_leaves_the_run_unknown_and_nothing_is_retried`.
+- **Schritte:**
+  1. Langsamen Lauf starten, auf „läuft“ warten.
+  2. Den Backend-Prozess des Wegwerf-Homes beenden (`Stop-Process` auf den Python-Prozess, den
+     `hermes gateway status` in der Test-Shell nennt) und den Desktop ihn neu starten lassen.
+  3. Eltern-Chat: *„Check the verksted run `<handle>`.“*
+  4. Einen neuen Lauf im selben Ordner starten.
+  5. Auf der Verksted-Seite beim unklaren Lauf „Als geklärt markieren“ klicken, Schritt 4
+     wiederholen.
+- **Erwartet:** Schritt 3: „unbekannt“ (`state: unknown`, `folder_locked: true`); der Hinweis
+  sagt, dass nichts wiederholt wird, der Nutzer per „Session öffnen“ den verlorenen Prompt
+  verwirft oder neu sendet und den Lauf danach als geklärt markiert. Kein zweiter Prompt im
+  Kind-Chat; der langsame Befehl läuft nicht doppelt. Schritt 4: abgelehnt `folder_busy` mit
+  `state: "unknown"`. Schritt 5: der Lauf zeigt den Ordner nicht mehr als gesperrt, der neue Lauf
+  startet.
 
-### P Rückfrage with nobody attached, approval nobody answers
+### P Rückfrage ohne Viewer, Freigabe ohne Antwort
 
-- **§7 row:** "Verweigerte Freigabe" (the proposed action does not run); the Rückfrage case is design §5, no row of its own.
-- **Linux stand-ins:** `test_17_a_rueckfrage_asked_with_no_viewer_is_reported_unanswered`,
+- **§7-Zeile:** „Verweigerte Freigabe“; der Rückfrage-Fall ist Entwurf §5.
+- **Linux-Stand-ins:** `test_17_a_rueckfrage_asked_with_no_viewer_is_reported_unanswered`,
   `test_18_an_approval_nobody_answers_ends_blocked_and_the_command_does_not_run`.
-- **Steps:**
-  1. Set `approvals.timeout: 20` in the throwaway `config.yaml`, restart the gateway. Start a run
-     whose task is to run the dangerous command of scenario C. Do not open the child. After 20 s
-     check the run and the parent's result.
-  2. Start a run whose first act is a clarify question; close the Desktop window within a second of
-     "wird gestartet" and reopen it after a minute (the question was asked while nobody viewed the child).
-- **Expected:** step 1: the command did not run (`denied.txt` absent), the run ends "fertig" with
-  `outcome: completed`, the result carries `blocked` (`reason: timeout`) and the page shows
-  "Nicht freigegeben: …". Step 2: the result carries `unanswered` with the question and the page
-  shows "Rückfrage ohne Antwort: …"; the child went on with an assumption and Verksted says so.
-  Neither the plugin nor the main agent answered anything.
-- **Not exercised on Windows.**
+- **Schritte:**
+  1. `approvals.timeout: 20` in der Wegwerf-`config.yaml`, Gateway neu starten
+     (`hermes gateway restart --detach`; scheitert es: §0.3 „Ausweg“). Einen Lauf mit
+     dem gefährlichen Befehl aus Szenario C starten. Das Kind nicht öffnen. Nach 20 s den Lauf und
+     das Ergebnis im Eltern-Chat prüfen.
+  2. Einen Lauf starten, dessen erste Handlung eine Rückfrage ist; das Desktop-Fenster innerhalb
+     einer Sekunde nach „wird gestartet“ schließen und nach einer Minute wieder öffnen (aus der
+     Test-Shell).
+- **Erwartet:** Schritt 1: der Befehl lief nicht (`denied.txt` fehlt), der Lauf endet „fertig“
+  mit `outcome: completed`, das Ergebnis trägt `blocked` (`reason: timeout`), die Seite zeigt
+  „Nicht freigegeben: …“. Schritt 2: das Ergebnis trägt `unanswered` mit der Frage, die Seite
+  zeigt „Rückfrage ohne Antwort: …“; das Kind ging mit einer Annahme weiter und Verksted sagt
+  das. Ohne Viewer stellt Hermes die Frage gar nicht, die Hooks sehen sie also nicht (k14). Weder
+  Plugin noch Hauptagent haben etwas beantwortet.
 
-### Q Two Rückfragen at once, answered in reverse order
+### Q Zwei Rückfragen gleichzeitig, in umgekehrter Reihenfolge beantwortet
 
-- **§7 row:** "Zwei Sessions mit gleichzeitigen Rückfragen" (each answer reaches only its own request).
-- **Linux stand-in:** `test_19_two_concurrent_rueckfragen_are_answered_in_reverse_order_each_reaching_its_own_run`.
-- **Steps:** start two runs in two folders (`work`, `work2`), each asking one clarify question
-  (*"What is the project called? Write it into name.txt"*). Open both children with "Session öffnen".
-  Answer the second run's question first (`zwei`), then the first (`eins`).
-- **Expected:** `work\name.txt` holds `eins`, `work2\name.txt` holds `zwei`; each run's result mentions
-  its own answer only.
-- **Not exercised on Windows.**
+- **§7-Zeile:** „Zwei Sessions mit gleichzeitigen Rückfragen“.
+- **Linux-Stand-in:**
+  `test_19_two_concurrent_rueckfragen_are_answered_in_reverse_order_each_reaching_its_own_run`.
+- **Schritte:** zwei Läufe in zwei Ordnern (`work`, `work2`) starten, jeder mit einer Rückfrage
+  (*„What is the project called? Write it into name.txt“*). Beide Kinder mit „Session öffnen“
+  öffnen. Erst die Frage des zweiten Laufs beantworten (`zwei`), dann die des ersten (`eins`).
+  **Alles innerhalb von 90 s** (Szenario B), sonst läuft eine Frage ab.
+- **Erwartet:** `work\name.txt` enthält `eins`, `work2\name.txt` enthält `zwei`; jedes Ergebnis
+  nennt nur seine eigene Antwort.
 
-### R Result outputs: not_found, outside_workspace, symlink escape; no block
+### R Ergebnisausgaben: not_found, outside_workspace, Junction-Ausbruch; kein Block
 
-- **Design:** §4 step 5 (result with summary and output paths; no §7 row of its own); paths are checked on the executing backend.
-- **Linux stand-ins:** `test_16_the_result_block_is_checked_against_the_workspace_root`,
+- **Entwurf:** §4 Schritt 5 (Ergebnis mit Zusammenfassung und Ausgabepfaden).
+- **Linux-Stand-ins:** `test_16_the_result_block_is_checked_against_the_workspace_root`,
   `test_22_no_result_block_is_reported_missing_although_the_file_exists`,
-  `test_23_an_unclosed_result_block_is_reported_unparsable`; the Windows path rules run on `ntpath`
-  in `tests/agent/test_result.py` (simulated).
-- **Steps:** register `C:\verksted k4` as workspace (as scenario I step 5) and keep the junction
-  `work\out` -> `C:\verksted-k4-outside` from scenario I. Run in `C:\verksted k4\Ärger\work` with the
-  task *"write `notes.md`; in your closing block list `notes.md`, `ghost.md`,
-  `C:\verksted-k4-outside\secret.txt`, `out\secret.txt` and `C:\Windows\win.ini`"*. Then a run with
-  the task *"write `plain.md` and answer in one sentence, no block"*.
-- **Expected:** `outputs` has only `notes.md` (relative path, size, time); `missing` has `ghost.md`
-  `not_found` and `outside_workspace` for the secret (absolute), the junction path and `win.ini`
-  (a drive-relative or UNC form: `bad_path`); the Verksted page lists "→ notes.md" and "✗ … (reason)".
-  Second run: `result_block: missing`, no outputs although `plain.md` exists; the page says "kein
-  Ergebnisblock". Case variants (`NOTES.MD`), 8.3 names and `\\?\` forms: record what happens.
-- **Not exercised on Windows.**
+  `test_23_an_unclosed_result_block_is_reported_unparsable`; Windows-Regeln auf `ntpath` in
+  `tests/agent/test_result.py` (simuliert).
+- **Schritte:** `C:\verksted k4` als Arbeitsbereich registrieren (wie I Schritt 5) und die
+  Junction `work\out` → `C:\verksted-k4-outside` aus I behalten. Lauf in
+  `C:\verksted k4\Ärger\work` mit dem Auftrag *„write `notes.md`; in your closing block list
+  `notes.md`, `ghost.md`, `C:\verksted-k4-outside\secret.txt`, `out\secret.txt` and
+  `C:\Windows\win.ini`“*. Dann ein Lauf mit *„write `plain.md` and answer in one sentence, no
+  block“*.
+- **Erwartet:** `outputs` enthält nur `notes.md` (relativer Pfad, Größe, Zeit); `missing` hat
+  `ghost.md` `not_found` und `outside_workspace` für das Geheimnis (absolut), den Junction-Pfad
+  und `win.ini` (laufwerksrelativ oder UNC: `bad_path`); die Seite listet „→ notes.md“ und
+  „✗ … (Grund)“. Zweiter Lauf: `result_block: missing`, keine Ausgaben, obwohl `plain.md`
+  existiert; die Seite sagt „kein Ergebnisblock“. Schreibvarianten (`NOTES.MD`), 8.3-Namen und
+  `\\?\`-Formen: notieren, was passiert.
 
-### S Lean profile (MCP) and a stale Desktop half after an update
+### S Schlankes Profil (MCP) und ein veralteter Desktop-Teil nach einem Update
 
-- **§7 row:** "Schlankes Profil" (Nicht benötigte MCP-Server werden nicht zusätzlich gestartet).
-- **Linux stand-ins:** `test_lean_profile_starts_no_unneeded_mcp`,
-  `test_fat_profile_mcp_toolset_is_dropped_but_the_server_still_runs` (an enabled server starts with the
-  gateway; Verksted sends `no_mcp`, so the child is not offered it, but the process runs). The stale
-  Desktop half has **no** Linux stand-in; `tests/agent/test_package.py` only checks that both manifests
-  carry one version.
-- **Steps (MCP):** in the throwaway `config.yaml` add `mcp_servers:` with one server that writes a line
-  to a file when it starts (a `python -c` that appends to `C:\verksted-k4\spawn.txt` and then reads
-  stdin) and set `enabled: false`; restart the gateway; run a task with `toolsets: [file]`. Repeat with
-  `enabled: true`.
-- **Expected (MCP):** disabled: `spawn.txt` is never written, the child's tool list has no MCP tool.
-  Enabled: the server starts once with the gateway (one line), the run is not refused, the child is not
-  offered its tools, and the run starts no second process. Whether Windows leaves a console window for
-  the server: record it.
-- **Steps (stale half):** install build 1, enable the Desktop part, run once. Update to build 2 as in
-  §0.3 **without** deleting `desktop-plugins\verksted`, Rescan, and compare
-  `(Get-FileHash "$env:HERMES_HOME\plugins\verksted\desktop\plugin.js").Hash` with the hash of
-  `$env:HERMES_HOME\desktop-plugins\verksted\plugin.js`. Then repeat with the delete step.
-- **Expected (stale half):** record whether the hashes differ after a plain overwrite (the Desktop keeps
-  its copy while the mtime looks current) and that they are equal after the delete and Rescan; also run
-  `hermes plugins doctor` and note whether it flags the stale copy. A run started by a stale half must
-  not be trusted; the report names the build of each half.
-- **Not exercised on Windows.**
+- **§7-Zeile:** „Schlankes Profil: Nicht benötigte MCP-Server werden nicht zusätzlich gestartet“.
+- **Linux-Stand-ins:** `test_lean_profile_starts_no_unneeded_mcp`,
+  `test_fat_profile_mcp_toolset_is_dropped_but_the_server_still_runs`. Der veraltete
+  Desktop-Teil hat **keinen** Linux-Stand-in; `tests/agent/test_package.py` prüft nur, dass
+  beide Manifeste dieselbe Version tragen.
+- **Schritte (MCP):** in der Wegwerf-`config.yaml` unter `mcp_servers:` einen Server eintragen,
+  der beim Start eine Zeile in eine Datei schreibt (ein `python -c`, das an
+  `D:\verksted-k4\spawn.txt` anhängt und dann stdin liest), mit `enabled: false`; Gateway neu
+  starten (`hermes gateway restart --detach`; scheitert es: §0.3 „Ausweg“); Lauf mit
+  `toolsets: [file]`. Mit `enabled: true` wiederholen.
+- **Erwartet (MCP):** ausgeschaltet: `spawn.txt` wird nie geschrieben, das Kind hat kein
+  MCP-Tool. Eingeschaltet: der Server startet einmal mit dem Gateway (eine Zeile), der Lauf wird
+  nicht abgelehnt, das Kind bekommt seine Tools nicht (die Liste ist strikt und trägt `no_mcp`),
+  und der Lauf startet keinen zweiten Prozess. Ob Windows für den Server ein Konsolenfenster
+  zeigt: notieren.
+- **Schritte (veralteter Teil):** Build 1 installieren, Desktop-Teil einschalten, einmal laufen
+  lassen. Auf Build 2 aktualisieren wie in §0.4, **ohne** `desktop-plugins\verksted` zu löschen,
+  Rescan, dann
+  `(Get-FileHash "$env:HERMES_HOME\plugins\verksted\desktop\plugin.js").Hash` mit dem Hash von
+  `$env:HERMES_HOME\desktop-plugins\verksted\plugin.js` vergleichen. Mit dem Löschschritt
+  wiederholen.
+- **Erwartet (veralteter Teil):** notieren, ob die Hashes nach bloßem Überschreiben abweichen
+  (der Desktop behält seine Kopie, solange die mtime aktuell aussieht) und dass sie nach Löschen
+  und Rescan gleich sind; dazu `hermes plugins doctor` und ob es die veraltete Kopie meldet. Ein
+  Lauf, den ein veralteter Teil gestartet hat, ist nicht vertrauenswürdig; der Bericht nennt den
+  Build beider Hälften.
 
-## Not covered here
+## Nicht abgedeckt
 
-Real window unload firing the Desktop part's dispose (a run's claim is given back at once instead of
-after the 180 s lease: watch whether a second window takes a run over within seconds after the first one
-is closed, scenario D), Hermes Desktop restart during `send_waiting`, and everything in the Windows path
-rows that `ntpath` only simulates. Those stay open.
+Das echte Entladen eines Fensters, das `dispose` des Desktop-Teils auslöst (der Claim eines
+Laufs käme sofort zurück statt nach der 180-s-Lease: beobachten, ob ein zweites Fenster einen
+Lauf Sekunden nach dem Schließen des ersten übernimmt, Szenario D), ein Desktop-Neustart während
+`send_waiting`, und alles in den Windows-Pfadzeilen, was `ntpath` nur simuliert. Das bleibt offen.
+
+## Ergebnisse
+
+| Szenario | Windows-Build | Ergebnis | Notiz |
+| - | - | - | - |
+| A | | | |
+| B (B1 / B2) | | | |
+| C | | | |
+| D | | | |
+| E | | | |
+| F | | | |
+| **Zweite Sitzung** | | | |
+| G | | | |
+| H | | | |
+| I | | | |
+| J | | | |
+| K | | | nicht unterstützt, nicht gefahren (C3 a) |
+| L | | | |
+| M | | | |
+| N | | | |
+| O | | | |
+| P | | | |
+| Q | | | |
+| R | | | |
+| S | | | |

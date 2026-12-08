@@ -12,8 +12,9 @@ Revision history for Verksted
     timed out unanswered reads "Frage abgelaufen" in status and wait; the
     user answers it by writing into the child session.
   - A run of unknown outcome keeps its folder locked until the user marks it
-    resolved on the Verksted page. Access and network approvals show their
-    path or host in the Desktop run view.
+    resolved on the Verksted page. The Desktop run view shows path or host
+    for access and network approvals, which Hermes v0.23.6 defines but does
+    not send yet.
   - Requires Hermes >= 0.23.6 (checked against v0.23.6, a6d60eda); the
     interrupt check uses tools.context.
   - status and wait on a run still waiting for the Desktop part say whether
@@ -49,8 +50,8 @@ Revision history for Verksted
   - Folders are checked on the executing backend: canonical real path,
     byte-exact names, one active run per folder on a case-folded key.
     Windows drive paths only (\\?\ is stored plain, UNC and device paths are
-    refused); a WSL backend maps Windows paths with Hermes' helper, elsewhere
-    they are refused; files must stay inside the folder.
+    refused); a WSL backend is not supported in version 1 (its path mapping
+    stays, nothing was accepted on it); files must stay inside the folder.
   - verksted tool (run, status, wait, send, cancel) stores every run with all start ids before anything starts it; SQLite
     run and claim store with claim generations; plugin API for claims and
     start steps; Desktop part that starts the run as a regular Hermes

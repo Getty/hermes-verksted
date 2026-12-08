@@ -8,7 +8,8 @@ on Windows.
 
 **Status:** 0.1.0, unreleased. Built and tested on Linux against Hermes `ad2b705`
 (v0.22.6-414) with a real Hermes backend and a Node stand-in for the Desktop renderer, then
-re-pinned to Hermes `v0.23.6` (`a6d60eda`), the build the maintainer runs on Windows (k12). **Not
+re-pinned to Hermes `v0.23.6` (`a6d60eda`), the build the maintainer runs on Windows (k12);
+the contract and end-to-end tests pass at `v0.23.6` (k13). **Not
 yet exercised on Windows or in the real Hermes Desktop** — the acceptance runs are written
 down in [docs/windows-acceptance.md](docs/windows-acceptance.md).
 
@@ -24,7 +25,10 @@ down in [docs/windows-acceptance.md](docs/windows-acceptance.md).
   follows it to the end.
 - The child's questions ("Rückfrage") and approvals ("Freigabe erforderlich") are answered by
   the user in the child's own chat: **Verksted** in the sidebar → **Session öffnen**. The
-  main agent never answers them.
+  main agent never answers them. Hermes waits for a Rückfrage only `agent.clarify_timeout`
+  (90 s by default), so `verksted wait` returns as soon as the child asks and the main agent
+  tells the user at once; a question that expired reads "Frage abgelaufen" and the user
+  answers by writing into the child session.
 - Hermes keeps the agent loop, history, memory, model access and approvals. Verksted stores
   only the mapping of run, parent session and child session (SQLite under the parent
   profile's `plugin-data/verksted/`).
@@ -37,7 +41,7 @@ against Hermes are in [docs/hermes-interfaces.md](docs/hermes-interfaces.md) and
 
 | Component | Checked against | How |
 |---|---|---|
-| Hermes backend | `v0.23.6` (`a6d60eda`); before k12 `ad2b705` (v0.22.6-414) | Linux: contract tests at `v0.23.6`; e2e tests at `ad2b705`, re-run at `v0.23.6` pending (k12) |
+| Hermes backend | `v0.23.6` (`a6d60eda`); before k12 `ad2b705` (v0.22.6-414) | Linux: contract and e2e tests pass at `v0.23.6` (k12, k13) |
 | Hermes Desktop | source at `v0.23.6` (`a6d60eda`) | read only; the Node stand-in mirrors the canonical client it was ported from at `ad2b705` |
 | Windows Desktop + backend | — | **open** (k1, k4) |
 
@@ -109,7 +113,13 @@ list is refused, never clipped. Only `version`, `profile` and `toolsets` are acc
 credentials, models and backend addresses are refused. The resolved state is frozen when the
 run starts.
 
-A list never grants MCP servers (Verksted adds `no_mcp`). A **slim profile** is the way to
+Without a `toolsets` list the child gets the target profile's defaults, which include every
+enabled plugin toolset and MCP server; the effective set is recorded at start and a later
+growth is refused. Since Hermes v0.23.6 a list is strict: the child gets exactly the named
+toolsets. A list never grants MCP servers (Verksted adds `no_mcp` to a non-empty list; `[]`
+is sent as `[]`). The Claude Code sessions toolset (`claude_code_sessions`, from
+hermes-claude-code-sessions) reaches a child only when `.verksted.yaml` names it; a run
+without a list whose profile would give it is refused. A **slim profile** is the way to
 keep MCP servers from starting at all: a reduced toolset list does not stop profile-wide MCP
 servers from being spawned by the gateway.
 
@@ -123,6 +133,7 @@ See [examples/verksted-demo/](examples/verksted-demo/) for a two-step workflow
   child's question asked while no Desktop window is attached is lost (it ends as
   "unanswered"), and an approval nobody answers is denied after Hermes' approval timeout.
 - Local folders only: UNC and device paths are refused.
+- A native Windows backend only; a Hermes backend inside WSL is not supported.
 - Folders, profiles and toolsets structure the work; they are not a sandbox.
 
 ## Development
@@ -130,7 +141,7 @@ See [examples/verksted-demo/](examples/verksted-demo/) for a two-step workflow
 ```sh
 make dev-env    # Hermes at the pinned commit + venv in .dev/ (once)
 make test       # pytest (tests/agent, incl. a contract test against the pinned Hermes) + node --test (tests/desktop)
-make test-e2e   # Linux e2e: real Hermes backend, Node stand-in for the Desktop renderer (~8 min)
+make test-e2e   # Linux e2e: real Hermes backend, Node stand-in for the Desktop renderer (~10–14 min)
 make doctor     # hermes plugins doctor on the throwaway home .dev/home
 make package    # dist/verksted-<version>.zip from the committed tree (refuses local changes)
 make install    # copy the committed package into .dev/home (INSTALL_HOME=… for another home under .dev/)

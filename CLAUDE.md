@@ -17,7 +17,7 @@ acceptance runs are still open (`docs/windows-acceptance.md`). **On Windows, sta
   `make test` — pytest on `tests/agent` (incl. a contract test against the pinned Hermes)
   plus `node --test` on `tests/desktop`; green before `review`. `make test-e2e` runs the
   Linux end-to-end suite (real Hermes backend, Node stand-in for the Desktop renderer;
-  ~8 min, one run at a time — two wipe each other's `.dev/e2e`). `make doctor` runs
+  ~10–14 min at v0.23.6, one run at a time — two wipe each other's `.dev/e2e`). `make doctor` runs
   `hermes plugins doctor`, `make package` builds `dist/verksted-<version>.zip` from HEAD,
   `make install` copies HEAD into `.dev/home`; every target stays under `.dev/`.
 
